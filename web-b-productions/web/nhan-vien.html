@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Quản lý yêu cầu | B PRODUCTIONS</title>
+<link rel="icon" href="/bieu-tuong.png" type="image/png">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/nhan-vien.css">
+<link rel="stylesheet" href="/can-doi.css">
+</head>
+<body class="parent-brand staff-page">
+<a class="bo-qua" href="#noi-dung-nhan-vien">Đến nội dung chính</a>
+<header class="dau-trang">
+  <a class="ten-studio" href="/" aria-label="B PRODUCTIONS — trang chủ"><img class="logo-anh logo-dau" src="/logo-chu-den-nho.webp" width="240" height="162" alt="B PRODUCTIONS"></a>
+  <nav aria-label="Khu vực nhân viên"><a href="/">Xem trang khách ↗</a><button type="button" class="nut-chu" id="dang-xuat" hidden>Đăng xuất</button></nav>
+</header>
+
+<main class="nv" id="noi-dung-nhan-vien">
+  <p class="nv-trang-thai" id="nv-trang-thai" role="status">Đang tải khu vực nhân viên…</p>
+  <form id="form-dang-nhap" class="dang-nhap" hidden>
+    <span class="nv-dang-nhap-dau" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+    <h1>Đăng nhập nhân viên</h1>
+    <p class="dan">Theo dõi yêu cầu làm video và thông tin khách đã gửi.</p>
+    <label class="nhan" for="mat-khau">Mật khẩu</label>
+    <input type="password" id="mat-khau" autocomplete="current-password" required>
+    <p class="bao-loi" id="loi-dang-nhap" role="alert" hidden></p>
+    <div class="hang-nut"><button type="submit" class="nut" id="nv-dang-nhap-nut">Đăng nhập</button></div>
+    <a class="nv-ve-trang-chu" href="/">← Về trang chủ</a>
+  </form>
+
+  <div id="bang" hidden>
+    <div class="nv-the" role="tablist" aria-label="Khu vực làm việc">
+      <button type="button" role="tab" id="the-phieu" aria-controls="khu-phieu" aria-selected="true">Yêu cầu của khách</button>
+      <button type="button" role="tab" id="the-cau-hoi" aria-controls="khu-cau-hoi" aria-selected="false" tabindex="-1">Bộ câu hỏi</button>
+      <button type="button" role="tab" id="the-video" aria-controls="khu-video" aria-selected="false" tabindex="-1">Video mẫu</button>
+      <button type="button" role="tab" id="the-bao-mat" aria-controls="khu-bao-mat" aria-selected="false" tabindex="-1">Bảo mật</button>
+    </div>
+    <div id="khu-phieu" role="tabpanel" aria-labelledby="the-phieu">
+    <div class="nv-dau">
+      <div><h1>Quản lý yêu cầu</h1><p class="dan">Xem thông tin, theo dõi liên hệ, lập hồ sơ thông tin và duyệt trước khi làm video.</p></div>
+      <a class="nut" href="/api/nhan-vien/xuat-excel">Tải file Excel ↓</a>
+    </div>
+
+    <ul class="so-lieu" id="so-lieu" aria-label="Tổng quan yêu cầu"></ul>
+
+    <section class="nv-qr" aria-labelledby="nv-qr-tieu-de">
+      <img src="/ma-qr.png" width="216" height="270" alt="Ảnh mã QR có logo B PRODUCTIONS và dòng chữ Phiếu câu hỏi làm video, mở trang điền phiếu">
+      <div>
+        <h2 id="nv-qr-tieu-de">Mã QR điền phiếu</h2>
+        <p class="dan">Khách quét mã là vào thẳng trang điền phiếu (không qua trang chủ), chọn loại video rồi trả lời câu hỏi. Phiếu gửi về danh sách và file Excel ở trang này. Mã theo tên miền đang mở trang này; khách quét mã được ghi nguồn "ma-qr" ở bảng Theo nguồn.</p>
+        <div class="nv-qr-link"><input type="text" id="link-chung" readonly aria-label="Link trang điền phiếu"><button type="button" class="nut nho" id="chep-link-chung">Chép link</button><a class="nut nho nut-phu" href="/ma-qr.png?tai=1" download>Tải ảnh gửi Zalo</a><a class="nut nho nut-phu" href="/ma-qr.png?tai=1&amp;co=in" download>Tải ảnh để in</a></div>
+        <details class="nv-link">
+          <summary>Link riêng từng loại video</summary>
+          <p class="dan">Khách mở link sẽ vào thẳng bộ câu hỏi của loại video đó, bỏ qua bước chọn loại. Mỗi loại có ảnh mã QR riêng.</p>
+          <ul id="ds-link"></ul>
+        </details>
+      </div>
+    </section>
+
+    <section class="nv-danh-sach" aria-labelledby="nv-danh-sach-tieu-de">
+    <h2 id="nv-danh-sach-tieu-de">Danh sách phiếu</h2>
+    <form id="loc-phieu" class="hang-nut">
+      <div><label class="nhan" for="tim-phieu">Tìm trong phiếu</label><input type="text" id="tim-phieu" maxlength="100" placeholder="Tên, sản phẩm, số điện thoại…"></div>
+      <div><label class="nhan" for="trang-thai">Trạng thái</label><select id="trang-thai"><option value="">Tất cả</option><option value="dang-do">Đang dở</option><option value="cho-lien-he">Chờ liên hệ</option><option value="da-lien-he">Đã liên hệ</option><option value="da-xoa">Thùng rác</option></select></div>
+      <div><label class="nhan" for="loc-bo">Loại video</label><select id="loc-bo"><option value="">Tất cả</option></select></div>
+      <div><label class="nhan" for="loc-ho-so">Hồ sơ thông tin</label><select id="loc-ho-so"><option value="">Tất cả</option><option value="chua-lap">Chưa lập</option><option value="dang-soan">Đang soạn</option><option value="cho-duyet">Chờ duyệt</option><option value="da-duyet">Đã duyệt</option><option value="can-sua">Cần sửa</option><option value="tu-choi">Từ chối</option></select></div>
+      <div class="loc-thao-tac"><button type="submit" class="nut nho">Tìm phiếu</button><button type="button" class="nut-chu" id="dat-lai-loc">Xóa bộ lọc</button><button type="button" class="nut-chu" id="mo-thung-rac">Thùng rác</button></div>
+    </form>
+    <p class="hs-tong" id="hs-tong" hidden></p>
+    <p id="loi-tai" class="bao-loi" role="alert" hidden></p>
+    <div class="nv-thung-rac" id="nv-thung-rac" hidden>
+      <p><strong>Thùng rác.</strong> Phiếu đã xóa được giữ 30 ngày cùng ảnh đính kèm, rồi tự xóa hẳn. Khôi phục để đưa phiếu về danh sách; khách yêu cầu xóa thông tin thì chọn Xóa vĩnh viễn.</p>
+      <button type="button" class="nut-chu" id="ra-thung-rac">← Về danh sách phiếu</button>
+    </div>
+    <div class="nv-chon" role="group" aria-label="Thao tác với nhiều phiếu">
+      <label class="nv-chon-ca"><input type="checkbox" id="chon-ca-trang"><span id="chon-ca-chu">Chọn tất cả</span></label>
+      <span class="nv-so-chon" id="so-da-chon" aria-live="polite">Chưa chọn phiếu nào</span>
+      <button type="button" class="nut-chu" id="bo-chon" hidden>Bỏ chọn</button>
+      <span class="nv-chon-nut">
+        <button type="button" class="nut nho" id="khoi-phuc-da-chon" hidden disabled>Khôi phục phiếu đã chọn</button>
+        <button type="button" class="nut nho" id="xuat-da-chon" disabled>Tải Excel phiếu đã chọn</button>
+        <button type="button" class="nut nho nut-xoa" id="xoa-da-chon" disabled>Xóa phiếu đã chọn</button>
+        <button type="button" class="nut-chu nut-nguy-hiem" id="xoa-dang-loc">Xóa hết phiếu đang lọc</button>
+      </span>
+    </div>
+    <div class="nv-xac-nhan" id="nv-xac-nhan" role="alertdialog" aria-labelledby="xn-chu" hidden>
+      <p id="xn-chu"></p>
+      <div class="hang-nut"><button type="button" class="nut nho" id="xn-xuat">Tải Excel các phiếu này trước</button><button type="button" class="nut nho nut-xoa" id="xn-xoa">Xóa</button><button type="button" class="nut-chu" id="xn-huy">Hủy</button></div>
+    </div>
+    <p class="nv-bao" id="nv-bao" role="status" hidden></p>
+    <nav class="nv-phan-trang" aria-label="Trang danh sách phiếu"><span id="phan-trang" aria-live="polite"></span><div><button type="button" class="nut nho" id="trang-truoc">← Trang trước</button><button type="button" class="nut nho" id="trang-sau">Trang sau →</button></div></nav>
+    <div class="nv-trong" id="trong" hidden><h3>Không có phiếu phù hợp</h3><p>Thử đổi từ khóa hoặc trạng thái để xem các yêu cầu khác.</p></div>
+    <div id="ds-phieu"></div>
+    </section>
+    <div class="hai-cot">
+      <section class="nv-phan"><h2>Khách dừng ở phần nào</h2><table id="bang-dung"><caption class="an-di">Số phiếu đang dở theo từng phần</caption><thead><tr><th scope="col">Phần</th><th scope="col">Số phiếu dở</th></tr></thead><tbody></tbody></table></section>
+      <section class="nv-phan"><h2>Theo nguồn</h2><table id="bang-nguon"><caption class="an-di">Lượt mở trang và gửi phiếu theo nguồn</caption><thead><tr><th scope="col">Nguồn</th><th scope="col">Mở trang</th><th scope="col">Gửi phiếu</th></tr></thead><tbody></tbody></table></section>
+    </div>
+    </div>
+
+    <div id="khu-cau-hoi" role="tabpanel" aria-labelledby="the-cau-hoi" hidden>
+      <div class="nv-dau">
+        <div><h1>Bộ câu hỏi</h1><p class="dan">Xem và sửa câu hỏi khách trả lời ở phiếu. Bấm “Lưu và áp dụng” là khách thấy ngay; mỗi lần lưu được giữ trong lịch sử để khôi phục. Câu sửa chữ hoặc câu mới hiện bằng tiếng Việt cả ở trang tiếng Nhật và tiếng Anh.</p></div>
+      </div>
+      <p class="sc-dang-dung" id="sc-dang-dung" role="status">Đang tải bộ câu hỏi…</p>
+      <p class="bao-loi" id="sc-loi-tai" role="alert" hidden></p>
+      <section class="sc-khung" id="sc-khung" aria-labelledby="sc-loai-nhan" hidden>
+        <div class="sc-dau">
+          <div class="sc-chon"><label class="nhan" for="sc-loai" id="sc-loai-nhan">Loại video</label><select id="sc-loai"></select></div>
+          <div class="sc-chon"><label class="nhan" for="sc-ten-loai">Tên loại hiện cho khách</label><input type="text" id="sc-ten-loai" maxlength="60"></div>
+          <div class="sc-chon sc-chon-rong"><label class="nhan" for="sc-mo-ta-loai">Mô tả ngắn dưới tên loại</label><input type="text" id="sc-mo-ta-loai" maxlength="120"></div>
+        </div>
+        <div class="sc-cong-cu">
+          <p class="sc-dem" id="sc-dem"></p>
+          <button type="button" class="nut-chu" id="sc-mo-het">Mở tất cả câu</button>
+          <a class="nut nho nut-phu" id="sc-xem" href="/phieu" target="_blank" rel="noopener" title="Phiếu mở ra là bản đã lưu">Mở phiếu như khách thấy ↗</a>
+        </div>
+        <p class="nv-bao" id="sc-bao" role="status" hidden></p>
+        <div id="sc-ds"></div>
+      </section>
+      <details class="sc-lich-su" id="sc-lich-su-hop" hidden>
+        <summary>Lịch sử thay đổi</summary>
+        <p class="dan">Khôi phục một bản là lưu lại bản đó thành bản mới, nên bản đang dùng vẫn còn trong lịch sử.</p>
+        <ol id="sc-lich-su"></ol>
+        <button type="button" class="nut nho nut-phu" id="sc-ve-goc">Khôi phục bản gốc</button>
+      </details>
+      <div class="sc-luu" id="sc-luu" role="region" aria-label="Lưu thay đổi bộ câu hỏi" hidden>
+        <p class="sc-luu-chu"><b id="sc-so-doi">Có thay đổi chưa lưu</b><span>Bấm lưu là khách thấy ngay.</span></p>
+        <label class="an-di" for="sc-ghi-chu">Ghi chú cho lần sửa này</label>
+        <input type="text" id="sc-ghi-chu" maxlength="200" placeholder="Ghi chú, ví dụ: thêm câu hỏi về màu chủ đạo">
+        <button type="button" class="nut nho" id="sc-luu-nut">Lưu và áp dụng</button>
+        <button type="button" class="nut-chu" id="sc-bo-doi">Bỏ thay đổi</button>
+        <p class="sc-luu-loi" id="sc-luu-loi" role="alert" hidden></p>
+      </div>
+    </div>
+
+    <div id="khu-video" role="tabpanel" aria-labelledby="the-video" hidden>
+      <div class="nv-dau">
+        <div><h1>Video mẫu</h1><p class="dan">Video mẫu khách xem ở trang chủ và trong phiếu. Thêm video bằng link YouTube kèm ảnh bìa dọc; sửa tên, loại video, ngành, phong cách (khách lọc thư viện theo ba nhóm này), ảnh bìa; ẩn video khách không cần thấy nữa (bấm “Hiện lại” để khôi phục). Bấm “Lưu và áp dụng” thì trang khách đổi theo trong khoảng 5 phút.</p></div>
+      </div>
+      <p class="sc-dang-dung" id="vm-dang-dung" role="status">Đang tải video mẫu…</p>
+      <p class="bao-loi" id="vm-loi-tai" role="alert" hidden></p>
+      <section class="sc-khung" id="vm-khung" aria-labelledby="vm-tieu-de" hidden>
+        <div class="sc-cong-cu vm-cong-cu">
+          <h2 id="vm-tieu-de" class="an-di">Danh sách video mẫu</h2>
+          <p class="sc-dem" id="vm-dem"></p>
+          <a class="nut nho nut-phu" href="/#mau" target="_blank" rel="noopener" title="Trang khách là bản đã lưu">Xem thư viện như khách thấy ↗</a>
+          <button type="button" class="nut nho" id="vm-them">Thêm video mẫu</button>
+        </div>
+        <p class="nv-bao" id="vm-bao" role="status" hidden></p>
+        <ol class="vm-ds" id="vm-ds"></ol>
+        <datalist id="vm-goi-y-kieu"></datalist>
+      </section>
+      <div class="sc-luu" id="vm-luu" role="region" aria-label="Lưu thay đổi video mẫu" hidden>
+        <p class="sc-luu-chu"><b>Có thay đổi chưa lưu</b><span>Trang khách đổi theo trong khoảng 5 phút sau khi lưu.</span></p>
+        <label class="an-di" for="vm-ghi-chu">Ghi chú cho lần sửa này</label>
+        <input type="text" id="vm-ghi-chu" maxlength="200" placeholder="Ghi chú, ví dụ: thêm video mẫu quán cà phê">
+        <button type="button" class="nut nho" id="vm-luu-nut">Lưu và áp dụng</button>
+        <button type="button" class="nut-chu" id="vm-bo-doi">Bỏ thay đổi</button>
+        <p class="sc-luu-loi" id="vm-luu-loi" role="alert" hidden></p>
+      </div>
+    </div>
+    <div id="khu-bao-mat" role="tabpanel" aria-labelledby="the-bao-mat" hidden>
+      <div class="nv-dau">
+        <div><h1>Bảo mật</h1><p class="dan">Tình trạng cài đặt bảo vệ dữ liệu khách và các lần đăng nhập trang nhân viên gần đây. Cài đặt nào “Cần làm” thì sửa ở Vercel, mục Settings → Environment Variables, rồi Redeploy.</p></div>
+      </div>
+      <p class="sc-dang-dung" id="bm-trang-thai" role="status">Đang tải…</p>
+      <section class="nv-khoi bm-khoi" aria-labelledby="bm-cai-dat-tieu-de">
+        <h2 id="bm-cai-dat-tieu-de">Cài đặt</h2>
+        <ul class="bm-ds" id="bm-cai-dat"></ul>
+      </section>
+      <section class="nv-khoi bm-khoi" aria-labelledby="bm-dn-tieu-de">
+        <h2 id="bm-dn-tieu-de">Đăng nhập gần đây</h2>
+        <p class="dan" id="bm-dn-tom-tat"></p>
+        <div class="bm-bang-hop"><table class="bm-bang"><thead><tr><th scope="col">Lúc</th><th scope="col">Kết quả</th><th scope="col">Thiết bị</th><th scope="col">Địa chỉ mạng</th></tr></thead><tbody id="bm-dang-nhap"></tbody></table></div>
+        <p class="dan bm-ghi-chu">Thấy lần đăng nhập không phải của mình: đổi ADMIN_PASSWORD trên Vercel rồi Redeploy, mọi máy đang đăng nhập sẽ bị đăng xuất. Nhập sai mật khẩu quá nhiều lần thì trang tự khóa 15 phút.</p>
+      </section>
+    </div>
+  </div>
+</main>
+<footer class="nv-chan-trang"><span>B PRODUCTIONS · Khu vực nhân viên</span><a href="/chinh-sach">Cách dùng thông tin</a></footer>
+<script src="/ho-so.js" defer></script>
+<script src="/nhan-vien.js" defer></script>
+<script src="/sua-cau-hoi.js" defer></script>
+<script src="/sua-video-mau.js" defer></script>
+</body>
+</html>

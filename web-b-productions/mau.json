@@ -1,0 +1,15 @@
+[
+  {"ma": "ST025", "ten": "Giới thiệu món ăn", "nhom": "Ẩm thực", "loai": "san-pham-dich-vu", "phong_cach": "Hoạt hình", "kieu": "Hoạt hình", "id": "G7q3wGO_mPg", "hien": "video"},
+  {"ma": "ST033", "ten": "Video gây chú ý cho nước uống", "nhom": "Ẩm thực", "loai": "san-pham-dich-vu", "phong_cach": "Video bằng AI", "kieu": "Video vui, gây chú ý", "id": "fCYmUOi18iY", "hien": "video"},
+  {"ma": "ST029", "ten": "Quảng cáo son tint", "nhom": "Làm đẹp", "loai": "san-pham-dich-vu", "phong_cach": "Video bằng AI", "kieu": "Người mẫu giới thiệu sản phẩm", "id": "dh8TnhpcutA", "hien": "video", "so_lieu": {"tim": 10100, "binh_luan": 2123, "chia_se": 534}},
+  {"ma": "ST051", "ten": "Giới thiệu son dưỡng dạng thỏi", "nhom": "Làm đẹp", "loai": "san-pham-dich-vu", "phong_cach": "Video bằng AI", "kieu": "Chỉ có sản phẩm, sang trọng", "id": "fg1A4YsODeQ", "hien": "dong"},
+  {"ma": "ST052", "ten": "Tinh chất chăm sóc da", "nhom": "Làm đẹp", "loai": "san-pham-dich-vu", "phong_cach": "Video bằng AI", "kieu": "Người thật, đời thường", "id": "wyxdW7Fxpu8", "hien": "dong"},
+  {"ma": "ST056", "ten": "Quảng cáo ứng dụng nhân sự", "nhom": "CNTT, ứng dụng", "loai": "san-pham-dich-vu", "phong_cach": "Video bằng AI", "kieu": "Giới thiệu ứng dụng", "id": "ewML01QHtVk", "hien": "dong"},
+  {"ma": "ST053", "ten": "Quảng cáo ứng dụng game", "nhom": "CNTT, ứng dụng", "loai": "san-pham-dich-vu", "phong_cach": "Video bằng AI", "kieu": "Giới thiệu ứng dụng", "id": "buIhQLUtgFE", "hien": "video"},
+  {"ma": "ST027", "ten": "Quảng cáo sân tập golf", "nhom": "Giải trí", "loai": "san-pham-dich-vu", "phong_cach": "Video bằng AI", "kieu": "Người thật, đời thường", "id": "kgq_tOykW7c", "hien": "video"},
+  {"ma": "ST035", "ten": "Giới thiệu trường dạy làm bánh", "nhom": "Cơ sở giáo dục", "loai": "giao-duc", "phong_cach": "Video bằng AI", "kieu": "", "id": "fPhkzTv9zV8", "hien": "anh"},
+  {"ma": "ST012", "ten": "Quảng cáo tuyển sinh trường học", "nhom": "Cơ sở giáo dục", "loai": "giao-duc", "phong_cach": "Video bằng AI", "kieu": "Người thật, đời thường", "id": "Mn0Lv7N8uEY", "hien": "anh"},
+  {"ma": "ST057", "ten": "Tuyển dụng ngành chăm sóc", "nhom": "Chăm sóc, y tế", "loai": "tuyen-dung", "phong_cach": "Hoạt hình", "kieu": "Hoạt hình", "id": "9BzRHOdMyNo", "hien": "dong"},
+  {"ma": "ST105", "ten": "Tuyển dụng: ngày đầu đi làm", "nhom": "Doanh nghiệp", "loai": "tuyen-dung", "phong_cach": "Video bằng AI", "kieu": "Người thật, đời thường", "id": "pSE7bJZZMv0", "hien": "dong"},
+  {"ma": "ST011", "ten": "Nhân vật AI nhảy theo trào lưu", "nhom": "Giải trí", "loai": "mang-xa-hoi", "phong_cach": "Video bằng AI", "kieu": "Video vui, gây chú ý", "id": "7Nv_cjRGvCY", "hien": "video"}
+]

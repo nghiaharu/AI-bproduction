@@ -1,0 +1,5 @@
+-r ../requirements.txt
+python-multipart>=0.0.26
+faster-whisper==1.2.1
+# Faster Whisper 1.2.1 still uses the metadata_errors argument removed in PyAV 19.
+av<19
