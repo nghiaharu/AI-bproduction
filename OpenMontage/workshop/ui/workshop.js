@@ -101,7 +101,7 @@ async function api(path, options = {}) {
       cache: "no-store",
     });
   } catch {
-    throw new Error("Không kết nối được Xưởng Dựng trên máy này.");
+    throw new Error("Không kết nối được máy chủ Xưởng Dựng. Kiểm tra mạng hoặc đường hầm SSH.");
   }
   if (response.status === 401) {
     location.href = "/workshop/login?next=" + encodeURIComponent(location.pathname + location.search);
@@ -138,7 +138,8 @@ function topbar() {
       <a class="brand" href="/workshop" aria-label="Xưởng Dựng Phim"><span class="brand-icon">${icon("clapper")}</span>Xưởng Dựng</a>
       <div class="crumbs"><span>Dự án</span>${current ? `<span>/</span><span class="current">${escape(current)}</span>` : ""}</div>
     </div>
-    <div class="top-right"><span class="local-indicator"><span class="live-dot${state.connection?.media === false ? " dim" : ""}"></span>Trên máy này</span>
+    <div class="top-right"><span class="local-indicator"><span class="live-dot${state.connection?.media === false ? " dim" : ""}"></span>Máy chủ</span>
+    <a class="local-indicator" href="/workshop/logout" title="Đăng xuất">Đăng xuất</a>
     <span class="top-divider"></span>${mini("settings", "Kết nối và cài đặt", "settings")}</div>`;
 }
 
