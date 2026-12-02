@@ -1,6 +1,20 @@
-# Xưởng Dựng Phim cho Windows
+# Xưởng Dựng Phim
 
-Mở **Xuong Dung Phim.exe** trong thư mục đã giải nén. Ứng dụng mở thành cửa sổ Chrome hoặc Edge và lưu nội dung vào thư mục **projects**. Bản Windows x64 đi kèm Python và FFmpeg. Bản dùng Codex cần phiên đăng nhập Codex CLI trên máy.
+Ứng dụng chạy trên máy chủ (`python -m workshop serve`) và lưu nội dung vào thư mục **projects**. Lập storyboard, phụ đề và Agent đều gọi qua API: Gemini (Vertex AI, dùng Service Account JSON), Claude (API key Anthropic) hoặc ChatGPT (API key OpenAI). Chọn nhà cung cấp trong **Kết nối và cài đặt**.
+
+## Chạy trên máy chủ
+
+| Biến môi trường | Ý nghĩa |
+|---|---|
+| `GOOGLE_APPLICATION_CREDENTIALS` | Đường dẫn Service Account JSON trên máy chủ |
+| `GOOGLE_CLOUD_PROJECT` | Project ID Google Cloud |
+| `XDP_PASSWORD` | Mật khẩu trang đăng nhập. Không đặt thì không có đăng nhập (chỉ dùng trên máy riêng) |
+| `XDP_HOST`, `XDP_PORT` | Địa chỉ lắng nghe, mặc định `127.0.0.1:8767` |
+| `XDP_COOKIE_SECURE` | Đặt `1` khi chạy qua HTTPS |
+
+Trên máy ảo Google Cloud, giữ `XDP_HOST=127.0.0.1` và mở bằng đường hầm SSH: `ssh -L 8767:localhost:8767 <user>@<ip>`, rồi vào `http://localhost:8767/workshop`.
+
+Phần dưới đây mô tả cách dùng giao diện. Chỗ nào nhắc tới Codex thì nay là model AI đã chọn trong cài đặt.
 
 ## Xem và chỉnh phim Ariyana
 
@@ -56,4 +70,4 @@ Ba Agent dùng cùng công cụ dự án. **Công cụ** có `workshop_vertex_vi
 
 Ứng dụng dựa trên [OpenMontage](https://github.com/calesthio/OpenMontage). Backlot đọc `scene_plan.json`, `asset_manifest.json` và `edit_decisions.json`. Bộ dựng dùng `VideoStitch` và `AudioMixer` của OpenMontage cùng FFmpeg. Codex dùng hướng dẫn Cinematic Edit Director và Sound Design khi lập storyboard. Mã nguồn của phần giao diện, kết nối và trình khởi động nằm trong `workshop/`. Xem [giấy phép AGPL-3.0](LICENSE) cùng giấy phép Python và FFmpeg dưới `.runtime/`.
 
-Chạy từ mã nguồn với Python 3.11 trở lên, FFmpeg và FFprobe trong `PATH`. Cài `pip install -r workshop/requirements.txt`, sau đó chạy `python -m workshop serve --port 8767` và mở `http://127.0.0.1:8767/workshop`. Với Node.js và npm, cài Remotion từ lockfile bằng `npm ci --prefix remotion-composer` và cài HyperFrames bằng `npm install --no-save hyperframes@0.10.4` trong thư mục gốc. Dùng `python -m workshop.build_launcher` trên Windows để dựng lại trình khởi động. Các gói FFmpeg đi kèm là [FFmpeg 9.1 Essentials cho Windows](https://www.gyan.dev/ffmpeg/builds/), với [mã nguồn FFmpeg](https://github.com/FFmpeg/FFmpeg).
+Chạy từ mã nguồn với Python 3.11 trở lên, FFmpeg và FFprobe trong `PATH`. Cài `pip install -r workshop/requirements.txt`, sau đó chạy `python -m workshop serve --port 8767` và mở `http://127.0.0.1:8767/workshop`. Với Node.js và npm, cài Remotion từ lockfile bằng `npm ci --prefix remotion-composer` và cài HyperFrames bằng `npm install --no-save hyperframes@0.10.4` trong thư mục gốc. Các gói FFmpeg đi kèm là [FFmpeg 9.1 Essentials cho Windows](https://www.gyan.dev/ffmpeg/builds/), với [mã nguồn FFmpeg](https://github.com/FFmpeg/FFmpeg).

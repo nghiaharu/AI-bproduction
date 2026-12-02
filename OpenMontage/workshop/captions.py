@@ -6,7 +6,6 @@ import html
 import json
 import os
 import re
-import subprocess
 import tempfile
 import unicodedata
 from difflib import SequenceMatcher
