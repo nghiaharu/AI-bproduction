@@ -19,6 +19,8 @@ import asyncio
 import secrets
 import sqlite3
 import time
+import urllib.error
+import urllib.request
 import warnings
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -1507,7 +1509,8 @@ VIEC_PHIEU = {"lien-he": "Đánh dấu đã liên hệ", "bo-lien-he": "Bỏ đ�
               "hs-gui-duyet": "Gửi hồ sơ thông tin vào duyệt", "hs-duyet": "Duyệt hồ sơ thông tin (cổng 01)",
               "hs-can-sua": "Yêu cầu sửa hồ sơ thông tin", "hs-tu-choi": "Từ chối hồ sơ thông tin",
               "hs-link": "Tạo link cho khách xem lại thông tin", "hs-thu-hoi-link": "Thu hồi link khách xem lại",
-              "hs-khach-dung": "Khách xem lại và xác nhận thông tin đúng", "hs-khach-sua": "Khách xem lại và báo cần sửa"}
+              "hs-khach-dung": "Khách xem lại và xác nhận thông tin đúng", "hs-khach-sua": "Khách xem lại và báo cần sửa",
+              "hs-gui-xuong": "Gửi hồ sơ đã duyệt sang Xưởng Dựng Phim"}
 
 
 def sach_dong(chu, toi_da):
@@ -2203,6 +2206,11 @@ async def nv_excel(request):
 MA_DUYET = os.environ.get("APPROVER_PASSWORD", "")
 # Vercel trả tối đa 4,5 MB mỗi lần: ảnh gốc nặng hơn mức này thì gói ZIP chỉ ghi danh sách ảnh kèm mã băm.
 GOI_ANH_TOI_DA = (3 if os.environ.get("VERCEL") else 40) * 1024 * 1024
+# Gửi sang Xưởng Dựng Phim: hồ sơ đã duyệt được gửi đúng gói ZIP giai đoạn 01 tới XUONG_URL/workshop/intake, kèm khóa XUONG_TOKEN
+# (cùng giá trị XDP_INTAKE_TOKEN bên Xưởng). Để trống một trong hai thì nút "Gửi sang Xưởng" không hiện.
+XUONG_URL = os.environ.get("XUONG_URL", "").strip().rstrip("/")
+XUONG_TOKEN = os.environ.get("XUONG_TOKEN", "").strip()
+CO_XUONG = bool(XUONG_URL.startswith(("https://", "http://")) and XUONG_TOKEN)
 # Các ý chính của yêu cầu, gom từ câu trả lời của mọi loại video (nhãn -> các khóa câu trả lời).
 KHOA_TOM_LUOC = {
     "muc_dich": ["4.muc_dich", "30.muc_dich", "39.muc_dich", "48.muc_dich", "37.huong", "47.can"],
@@ -2292,7 +2300,14 @@ def _hs_nap(chay, dong):
             khach = {"luc": l[7], "ket_qua": l[8], "gop_y": l[9] or "", "phien_ban": l[5], "khop": l[6] == bam_hien}
     if h and h[1] != tt:     # nội dung đã đổi sau bản chốt (ví dụ khách bổ sung): ghi lại trạng thái để bộ lọc danh sách đúng
         chay("UPDATE ho_so SET trang_thai=? WHERE phieu_id=?", (tt, ma))
-    return {"ma": ma, "dong": dong, "tra_loi": tra_loi, "anh": anh, "da_lap": bool(h), "phien_ban": int(h[0]) if h else 0,
+    # Lần gửi sang Xưởng gần nhất: lịch sử ghi "<mã dự án Xưởng> · phiên bản <n>".
+    x = chay("SELECT luc, nguoi, ghi_chu FROM lich_su_phieu WHERE phieu_id=? AND viec='hs-gui-xuong' ORDER BY luc DESC, id DESC LIMIT 1", (ma,)).fetchone()
+    gui_xuong = None
+    if x:
+        du_an, _, sau = (x[2] or "").partition(" · phiên bản ")
+        gui_xuong = {"luc": x[0], "nguoi": x[1], "du_an": du_an, "phien_ban": int(sau) if sau.isdigit() else None,
+                     "duong_dan": f"{XUONG_URL}/workshop/p/{du_an}" if XUONG_URL and re.fullmatch(r"[a-z0-9-]{1,64}", du_an) else ""}
+    return {"ma": ma, "dong": dong, "tra_loi": tra_loi, "anh": anh, "da_lap": bool(h), "phien_ban": int(h[0]) if h else 0, "gui_xuong": gui_xuong,
             "xac_nhan": xac_nhan, "cau": ho_so.ghep(cau_ho_so(tra_loi), xac_nhan), "chot": chot, "qd": qd, "bam_hien": bam_hien, "tt": tt,
             "link": link, "khach": khach, "khach_hien": {k: khach[k] for k in ("luc", "ket_qua", "gop_y")} if khach and khach["khop"] else None}
 
@@ -2311,6 +2326,7 @@ def _hs_xem(hs):
             "trang_thai": hs["tt"], "ten_trang_thai": ho_so.TEN_TRANG_THAI[hs["tt"]],
             "loai_yeu_cau": hs["tra_loi"].get("_loai", "chi-tiet"), "cau": hs["cau"], "viec_con": viec, "du_dieu_kien": not viec,
             "dem": ho_so.dem(hs["cau"]), "can_ma_duyet": bool(MA_DUYET),
+            "xuong": {"bat": CO_XUONG, "lan_gui": hs["gui_xuong"]},
             "ban_chot": [{"id": c["id"], "phien_ban": c["phien_ban"], "bam": c["bam"], "tao_luc": c["tao_luc"], "nguoi": c["nguoi"],
                           "ghi_chu": c["ghi_chu"], "hien_hanh": i == 0 and c["bam_du_lieu"] == hs["bam_hien"],
                           "quyet_dinh": [{**q, "ten": ho_so.QUYET_DINH[q["quyet_dinh"]][2]} for q in hs["qd"].get(c["id"], [])]}
@@ -2509,37 +2525,109 @@ async def nv_ho_so_tai(request):
         with khoa_ho_so(request.path_params["ma"]) as (chay, dong):
             if not dong:
                 return loi("KHONG_THAY", "Không tìm thấy phiếu đã gửi này.", 404)
-            hs = _hs_nap(chay, dong)
-            nd_hien, tep_anh = _hs_noi_dung(chay, hs)
-            hien_hanh = hs["chot"][0] if hs["chot"] and hs["chot"][0]["bam_du_lieu"] == hs["bam_hien"] else None
-            chon = next((c for c in hs["chot"] if c["id"] == ma_chot), None) if ma_chot else hien_hanh
-            if ma_chot and not chon:
-                return loi("KHONG_THAY", "Không tìm thấy bản chốt này.", 404)
-            if chon:
-                noi_dung = chay("SELECT noi_dung FROM ban_chot WHERE id=?", (chon["id"],)).fetchone()[0]
-                if ho_so.bam(noi_dung) != chon["bam"]:
-                    return loi("BAN_CHOT_HONG", "Bản chốt không còn khớp mã băm nên không xuất được.", 409)
-                nd, qd = json.loads(noi_dung), hs["qd"].get(chon["id"], [])
-                la_ban_cu = chon is not hien_hanh
-                tt = ho_so.QUYET_DINH[qd[-1]["quyet_dinh"]][0] if qd else "cho-duyet"
-            else:
-                nd, qd, la_ban_cu, tt = nd_hien, [], False, "dang-soan"
-            # Ảnh gốc: đúng những ảnh ghi trong bản chốt (đối chiếu mã băm). Nặng quá mức cho phép thì chỉ ghi danh sách.
-            theo_bam = {hashlib.sha256(d).hexdigest(): d for d in tep_anh.values()}
-            anh = {a["tep"]: theo_bam[a["sha256"]] for a in nd["anh"] if a["sha256"] in theo_bam}
-            ghi_chu_anh = ""
-            if sum(len(d) for d in anh.values()) > GOI_ANH_TOI_DA:
-                anh, ghi_chu_anh = {}, ("Ảnh gốc nặng hơn mức gói này chứa được nên không kèm theo. Danh sách ảnh và mã băm SHA-256 nằm ở "
-                                        "`OUTPUT/FOLDER_THONG_TIN/05_TAI_NGUYEN_VA_QUYEN_SU_DUNG.md`; ảnh gốc mở ở trang nhân viên, trong phiếu của khách.")
-            elif len(anh) < len(nd["anh"]):
-                ghi_chu_anh = "Một số ảnh ghi trong bản chốt không còn trong cơ sở dữ liệu nên không kèm được."
-            goi = ho_so.tao_goi(nd, chon, qd, tt, la_ban_cu, anh, ghi_chu_anh, TEN_STUDIO, bay_gio())
-            duoi = "-nhap" if not chon else "-ban-cu" if la_ban_cu else ""
-            return goi, f'ho-so-{nd["ma_ho_so"]}-v{nd["phien_ban"]}{duoi}.zip'
+            kq = _hs_goi(chay, _hs_nap(chay, dong), ma_chot)
+            return kq if isinstance(kq, Response) else (kq["goi"], kq["ten_tep"])
     kq = await run_in_threadpool(lam)
     if isinstance(kq, Response):
         return kq
     return Response(kq[0], media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{kq[1]}"'})
+
+
+def _hs_goi(chay, hs, ma_chot=""):
+    """Gói ZIP giai đoạn 01 trong giao dịch đang mở. ma_chot: đúng bản chốt đó; để trống là bản chốt hiện hành nếu có,
+    không thì bản nháp. Trả Response lỗi, hoặc {goi, ten_tep, nd, chon, tt, la_ban_cu}."""
+    nd_hien, tep_anh = _hs_noi_dung(chay, hs)
+    hien_hanh = hs["chot"][0] if hs["chot"] and hs["chot"][0]["bam_du_lieu"] == hs["bam_hien"] else None
+    chon = next((c for c in hs["chot"] if c["id"] == ma_chot), None) if ma_chot else hien_hanh
+    if ma_chot and not chon:
+        return loi("KHONG_THAY", "Không tìm thấy bản chốt này.", 404)
+    if chon:
+        noi_dung = chay("SELECT noi_dung FROM ban_chot WHERE id=?", (chon["id"],)).fetchone()[0]
+        if ho_so.bam(noi_dung) != chon["bam"]:
+            return loi("BAN_CHOT_HONG", "Bản chốt không còn khớp mã băm nên không xuất được.", 409)
+        nd, qd = json.loads(noi_dung), hs["qd"].get(chon["id"], [])
+        la_ban_cu = chon is not hien_hanh
+        tt = ho_so.QUYET_DINH[qd[-1]["quyet_dinh"]][0] if qd else "cho-duyet"
+    else:
+        nd, qd, la_ban_cu, tt = nd_hien, [], False, "dang-soan"
+    # Ảnh gốc: đúng những ảnh ghi trong bản chốt (đối chiếu mã băm). Nặng quá mức cho phép thì chỉ ghi danh sách.
+    theo_bam = {hashlib.sha256(d).hexdigest(): d for d in tep_anh.values()}
+    anh = {a["tep"]: theo_bam[a["sha256"]] for a in nd["anh"] if a["sha256"] in theo_bam}
+    ghi_chu_anh = ""
+    if sum(len(d) for d in anh.values()) > GOI_ANH_TOI_DA:
+        anh, ghi_chu_anh = {}, ("Ảnh gốc nặng hơn mức gói này chứa được nên không kèm theo. Danh sách ảnh và mã băm SHA-256 nằm ở "
+                                "`OUTPUT/FOLDER_THONG_TIN/05_TAI_NGUYEN_VA_QUYEN_SU_DUNG.md`; ảnh gốc mở ở trang nhân viên, trong phiếu của khách.")
+    elif len(anh) < len(nd["anh"]):
+        ghi_chu_anh = "Một số ảnh ghi trong bản chốt không còn trong cơ sở dữ liệu nên không kèm được."
+    goi = ho_so.tao_goi(nd, chon, qd, tt, la_ban_cu, anh, ghi_chu_anh, TEN_STUDIO, bay_gio())
+    duoi = "-nhap" if not chon else "-ban-cu" if la_ban_cu else ""
+    return {"goi": goi, "ten_tep": f'ho-so-{nd["ma_ho_so"]}-v{nd["phien_ban"]}{duoi}.zip', "nd": nd, "chon": chon, "tt": tt, "la_ban_cu": la_ban_cu}
+
+
+def _goi_xuong(goi):
+    """Gửi gói ZIP tới Xưởng Dựng. Trả (mã HTTP, dữ liệu JSON); không kết nối được thì (0, {})."""
+    yeu_cau = urllib.request.Request(f"{XUONG_URL}/workshop/intake", data=goi, method="POST", headers={
+        "Authorization": f"Bearer {XUONG_TOKEN}", "Content-Type": "application/zip", "User-Agent": "b-productions-web"})
+    try:
+        with urllib.request.urlopen(yeu_cau, timeout=120) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except ValueError:
+            return e.code, {}
+    except (OSError, ValueError):
+        return 0, {}
+
+
+async def nv_ho_so_gui_xuong(request):
+    """Gửi bản đã duyệt (cổng 01) hiện hành sang Xưởng Dựng Phim; Xưởng mở một dự án từ gói đó. Gửi lại cùng bản thì
+    Xưởng trả dự án đã mở lần trước. Gọi Xưởng ngoài giao dịch để không giữ khóa phiếu trong lúc chờ mạng."""
+    if not la_nhan_vien(request):
+        return loi("CHUA_DANG_NHAP", "Cần đăng nhập.", 401)
+    if not CO_XUONG:
+        return loi("CHUA_NOI_XUONG", "Trang này chưa được nối với Xưởng Dựng Phim (thiếu XUONG_URL, XUONG_TOKEN).", 409)
+    du_lieu = await doc_json(request, 2000)
+    if du_lieu is None:
+        return loi("SAI_DU_LIEU", "Dữ liệu gửi lên chưa đúng.")
+    nguoi = _hs_ten_nguoi(du_lieu)
+    if not nguoi:
+        return loi("THIEU_TEN", "Anh chị ghi tên mình để hồ sơ biết ai gửi sang Xưởng.", 422)
+    ma = request.path_params["ma"]
+
+    def chuan_bi():
+        with khoa_ho_so(ma) as (chay, dong):
+            if not dong:
+                return loi("KHONG_THAY", "Không tìm thấy phiếu đã gửi này.", 404)
+            hs = _hs_nap(chay, dong)
+            if hs["tt"] != "da-duyet":
+                return loi("CHUA_DUYET", "Chỉ gửi sang Xưởng được hồ sơ đã duyệt ở cổng 01 (bản hiện hành).", 409)
+            kq = _hs_goi(chay, hs)
+            return kq if isinstance(kq, Response) else (kq["goi"], kq["nd"]["phien_ban"])
+    kq = await run_in_threadpool(chuan_bi)
+    if isinstance(kq, Response):
+        return kq
+    goi, phien_ban = kq
+    ma_http, tra_ve = await run_in_threadpool(_goi_xuong, goi)
+    du_an = str(tra_ve.get("project", ""))
+    if ma_http not in (200, 201) or not re.fullmatch(r"[a-z0-9-]{1,64}", du_an):
+        chi_tiet = sach_dong(str(tra_ve.get("detail", "")), 300)
+        thong_bao = ("Chưa kết nối được Xưởng Dựng Phim. Anh chị thử lại sau ít phút." if not ma_http
+                     else "Xưởng từ chối khóa gửi hồ sơ. Kiểm tra XUONG_TOKEN." if ma_http in (401, 404)
+                     else f"Xưởng chưa nhận hồ sơ{f': {chi_tiet}' if chi_tiet else '.'}")
+        return loi("XUONG_LOI", thong_bao, 502)
+
+    def ghi():
+        with khoa_ho_so(ma) as (chay, dong):
+            if not dong:
+                return None
+            ghi_lich_su(chay, [ma], "hs-gui-xuong", nguoi, f"{du_an} · phiên bản {phien_ban}")
+            return _hs_xem(_hs_nap(chay, dong))
+    xem = await run_in_threadpool(ghi)
+    if xem is None:
+        return loi("KHONG_THAY", "Không tìm thấy phiếu đã gửi này.", 404)
+    return JSONResponse({**xem, "gui_xuong_moi": {"du_an": du_an, "da_co": bool(tra_ve.get("existing")),
+                                                  "duong_dan": f"{XUONG_URL}/workshop/p/{du_an}"}})
 
 
 # ---------- Link riêng cho khách xem lại thông tin ----------
@@ -3009,6 +3097,7 @@ app = BaoVe(GZipMiddleware(Starlette(routes=[
     Route("/api/nhan-vien/ho-so/{ma}/gui-duyet", nv_ho_so_gui_duyet, methods=["POST"]),
     Route("/api/nhan-vien/ho-so/{ma}/quyet-dinh", nv_ho_so_quyet_dinh, methods=["POST"]),
     Route("/api/nhan-vien/ho-so/{ma}/tai", nv_ho_so_tai),
+    Route("/api/nhan-vien/ho-so/{ma}/gui-xuong", nv_ho_so_gui_xuong, methods=["POST"]),
     Route("/api/nhan-vien/ho-so/{ma}/link-khach", nv_ho_so_link, methods=["POST"]),
     Route("/api/nhan-vien/ho-so/{ma}/link-khach/thu-hoi", nv_ho_so_link, methods=["POST"]),
     Route("/api/xac-nhan/{ma}", xn_xem, methods=["GET"]),

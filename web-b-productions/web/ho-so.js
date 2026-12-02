@@ -237,7 +237,31 @@
       const taiNut = chot?.hien_hanh ? nut("Tải thư mục giai đoạn 01 (ZIP)", tt === "da-duyet" ? "nut nho" : "nut-chu") : nut("Tải bản nháp (ZIP)", "nut-chu");
       taiNut.addEventListener("click", () => taiVe(taiNut, chot?.hien_hanh ? chot.id : ""));
       hang.append(taiNut);
+      // Gửi sang Xưởng Dựng Phim: chỉ bản đã duyệt hiện hành, khi máy chủ đã được nối với Xưởng (XUONG_URL, XUONG_TOKEN).
+      const lanGui = hs.xuong?.lan_gui, daGuiBanNay = lanGui && lanGui.phien_ban === hs.phien_ban;
+      if (hs.xuong?.bat && tt === "da-duyet" && chot?.hien_hanh) {
+        const guiXuong = nut(daGuiBanNay ? "Gửi lại sang Xưởng" : "Gửi sang Xưởng", daGuiBanNay ? "nut-chu" : "nut nho");
+        guiXuong.addEventListener("click", async () => {
+          const tl = await hoiTaiCho(guiXuong, { chu: daGuiBanNay
+              ? "Bản này đã gửi sang Xưởng. Gửi lại thì Xưởng mở đúng dự án đã có, không tạo dự án mới."
+              : "Gửi hồ sơ đã duyệt này sang Xưởng Dựng Phim? Xưởng mở một dự án mới với brief 17 mục và ảnh khách gửi.",
+            dongY: "Gửi sang Xưởng", truong: [{ nhan: "Người gửi", giaTri: tenNhanVien.lay(), toiDa: 60, goiY: "Tên nhân viên", batBuoc: true }] });
+          if (!tl) return;
+          tenNhanVien.luu(tl[0]);
+          await lam("gui-xuong", { nguoi: tl[0] }, { taiLaiDs: true, xong: "Đã gửi sang Xưởng Dựng Phim." });
+        });
+        hang.append(guiXuong);
+      }
       const khoi = [tinh, tao("p", "ghi-chu hs-mo-ta", moTa), hang, bao];
+      if (lanGui) {
+        const dong = tao("p", "ghi-chu hs-xuong");
+        dong.append(`Đã gửi sang Xưởng lúc ${ngayGio(lanGui.luc)} · ${lanGui.nguoi}${lanGui.phien_ban ? ` · phiên bản ${lanGui.phien_ban}` : ""}${daGuiBanNay ? "" : " (bản cũ)"}. `);
+        if (lanGui.duong_dan) {
+          const a = tao("a", "", "Mở dự án trong Xưởng ↗"); a.href = lanGui.duong_dan; a.target = "_blank"; a.rel = "noopener noreferrer";
+          dong.append(a);
+        }
+        khoi.push(dong);
+      }
       if (hs.viec_con.length && tt !== "tu-choi") {
         const viec = tao("details", "hs-con"), ds = tao("ul");
         viec.append(tao("summary", "", `Còn ${hs.viec_con.length} việc trước khi gửi duyệt`));

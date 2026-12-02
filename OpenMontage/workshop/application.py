@@ -274,8 +274,9 @@ def create_app():
     async def workshop_error(request: Request, exc: WorkshopError):
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
-    from workshop import auth
+    from workshop import auth, intake
     auth.install(app)
+    intake.install(app)
 
     @app.middleware("http")
     async def local_writes(request: Request, call_next):

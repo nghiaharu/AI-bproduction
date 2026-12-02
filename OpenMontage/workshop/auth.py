@@ -23,7 +23,8 @@ from workshop import vertex
 COOKIE = "xdp_session"
 LIFETIME = 14 * 24 * 3600
 WINDOW, MAX_FAILURES = 15 * 60, 8
-OPEN_PATHS = {"/workshop/login", "/workshop/api/health"}
+# /workshop/intake checks its own key (XDP_INTAKE_TOKEN), see workshop/intake.py.
+OPEN_PATHS = {"/workshop/login", "/workshop/api/health", "/workshop/intake"}
 _FAILURES: dict[str, list[float]] = {}
 _LOCK = threading.Lock()
 

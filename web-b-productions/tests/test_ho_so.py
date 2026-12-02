@@ -567,6 +567,51 @@ class HoSoTests(unittest.TestCase):
         self.assertEqual(ket_qua, [404] * 20 + [429])
         self.assertEqual(khach.post(f'/api/xac-nhan/{token}', json={'ket_qua': 'dung'}).status_code, 429)
 
+    # ----- gửi sang Xưởng Dựng Phim -----
+    def test_send_to_workshop_only_when_connected_and_approved(self):
+        ma = self.sent(images=1)
+        self.assertFalse(self.hs(ma)['xuong']['bat'])
+        r = self.post(ma, 'gui-xuong', nguoi='Lan')
+        self.assertEqual((r.status_code, r.json()['loi']['ma']), (409, 'CHUA_NOI_XUONG'))
+        gui = []
+        def xuong_gia(goi):
+            gui.append(goi)
+            return 201, {'project': 'bp-hs-abc-v1', 'existing': len(gui) > 1}
+        with patch.multiple(m, CO_XUONG=True, XUONG_URL='https://xuong.example.test', XUONG_TOKEN='k'), patch.object(m, '_goi_xuong', xuong_gia):
+            self.assertTrue(self.hs(ma)['xuong']['bat'])
+            self.submitted(ma)
+            r = self.post(ma, 'gui-xuong', nguoi='Lan')
+            self.assertEqual((r.status_code, r.json()['loi']['ma']), (409, 'CHUA_DUYET'))
+            self.assertEqual(self.post(ma, 'gui-xuong', nguoi='').status_code, 422)
+            c = self.hs(ma)['ban_chot'][0]
+            r = self.post(ma, 'quyet-dinh', ban_chot=c['id'], bam=c['bam'], quyet_dinh='duyet', nguoi='Chị Hà', ghi_chu='')
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(gui, [])
+            r = self.post(ma, 'gui-xuong', nguoi='Lan')
+            self.assertEqual(r.status_code, 200, r.text)
+            du = r.json()
+            self.assertEqual(du['gui_xuong_moi'], {'du_an': 'bp-hs-abc-v1', 'da_co': False, 'duong_dan': 'https://xuong.example.test/workshop/p/bp-hs-abc-v1'})
+            self.assertEqual(du['xuong']['lan_gui']['du_an'], 'bp-hs-abc-v1')
+            self.assertEqual(du['xuong']['lan_gui']['phien_ban'], du['phien_ban'])
+            # gói gửi đi là gói đã duyệt hiện hành, đúng mã băm bản chốt
+            z = zipfile.ZipFile(io.BytesIO(gui[0]))
+            manifest = json.loads(z.read(ho_so.THU_MUC + '/MANIFEST.json'))
+            self.assertEqual((manifest['content_hash'], manifest['historical']), (c['bam'], False))
+            self.assertEqual(json.loads(z.read(ho_so.THU_MUC + '/OUTPUT/FOLDER_THONG_TIN/manifest.json'))['status'], 'APPROVED')
+            self.assertTrue(any(n.startswith(ho_so.THU_MUC + '/INPUT/FILE_GOC_CUA_KHACH/') and n.endswith('.png') for n in z.namelist()))
+            self.assertEqual([x['viec'] for x in m.lich_su_cua([ma])[ma]].count('hs-gui-xuong'), 1)
+            # Xưởng không nhận: báo lỗi, không ghi lịch sử
+            with patch.object(m, '_goi_xuong', lambda goi: (0, {})):
+                r = self.post(ma, 'gui-xuong', nguoi='Lan')
+            self.assertEqual((r.status_code, r.json()['loi']['ma']), (502, 'XUONG_LOI'))
+            with patch.object(m, '_goi_xuong', lambda goi: (422, {'detail': 'Hồ sơ này chưa được duyệt ở cổng 01.'})):
+                r = self.post(ma, 'gui-xuong', nguoi='Lan')
+            self.assertIn('chưa được duyệt', r.json()['loi']['thong_bao'])
+            self.assertEqual([x['viec'] for x in m.lich_su_cua([ma])[ma]].count('hs-gui-xuong'), 1)
+            # gửi lại cùng bản: Xưởng trả dự án cũ
+            r = self.post(ma, 'gui-xuong', nguoi='Lan')
+            self.assertTrue(r.json()['gui_xuong_moi']['da_co'])
+
     # ----- phần tính toán thuần -----
     def test_pure_helpers(self):
         self.assertEqual(ho_so.chuan({'b': 1, 'a': ['é', None]}), '{"a":["é",null],"b":1}')
