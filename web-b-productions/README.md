@@ -359,6 +359,14 @@ Mỗi lần đẩy lên nhánh `main`, Vercel tự triển khai lại.
 
 Tạo dịch vụ qua Blueprint `render.yaml`, điền `ADMIN_PASSWORD` và `DATABASE_URL`. Gói miễn phí có thể ngủ, lượt truy cập đầu sẽ chậm.
 
+### Google Cloud Run + Cloud SQL
+
+Dịch vụ `b-productions` (vùng `asia-southeast1`) chạy image từ `Dockerfile`, lưu ở Artifact Registry `b-productions/web`. Dữ liệu nằm trên Cloud SQL `b-productions-db` (PostgreSQL 16, sao lưu mỗi ngày, bật chống xóa nhầm), database `bproductions`, tài khoản `web`. Cloud SQL không mở cho địa chỉ IP nào; Cloud Run nối qua `--add-cloudsql-instances` (tài khoản chạy Cloud Run cần role **Cloud SQL Client**), nên `DATABASE_URL` dùng socket:
+
+`postgresql://web:<mật khẩu>@/bproductions?host=/cloudsql/<project>:asia-southeast1:b-productions-db`
+
+Biến môi trường: `DATABASE_URL`, `ADMIN_PASSWORD`, `SECRET_KEY`, `COOKIE_SECURE=true`, `TRUST_PROXY=true`, `STUDIO_CONTACT`, và `XUONG_URL`, `XUONG_TOKEN` nếu nối Xưởng Dựng Phim. Đưa bản mới lên: build image, đẩy lên Artifact Registry, rồi `gcloud run deploy b-productions --image=… --region=asia-southeast1` (biến môi trường và kết nối Cloud SQL giữ nguyên). Xem dữ liệu trực tiếp: chạy Cloud SQL Auth Proxy (`cloud-sql-proxy <project>:asia-southeast1:b-productions-db --port 5433`) rồi dùng `psql`.
+
 ### Đưa thay đổi lên
 
 Trong GitHub Desktop: kiểm tra danh sách tệp đổi → ghi tóm tắt → **Commit to main** → **Push origin**. Đợi 1–2 phút rồi mở trang bằng tab mới.
