@@ -98,9 +98,16 @@ def _project_id(code: str, version: int) -> str:
     return f"bp-{slug}-v{int(version)}"
 
 
+VERTICAL_PLACES = ("tiktok", "reels", "shorts", "story", "zalo video")
+
+
 def _aspect(summary: dict) -> str:
-    text = str(summary.get("khung", "")).lower()
-    return "9:16" if "9:16" in text or "dọc" in text else "16:9"
+    frame = str(summary.get("khung", "")).lower()
+    if frame:
+        return "9:16" if "9:16" in frame or "dọc" in frame else "16:9"
+    # Product forms have no frame question: guess from where the video will be posted (vertical-first platforms).
+    places = str(summary.get("noi_dang", "")).lower()
+    return "9:16" if any(place in places for place in VERTICAL_PLACES) else "16:9"
 
 
 def _duration(summary: dict) -> int:
