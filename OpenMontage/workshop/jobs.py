@@ -246,11 +246,11 @@ def export_work(directory: Path, state: dict, shots: list[dict], label: str):
     return work
 
 
-def caption_work(directory: Path, state: dict, source: dict, language: str, binary: str):
+def caption_work(directory: Path, state: dict, source: dict, language: str):
     from workshop import captions
 
     def work(job_id, progress):
-        result = captions.export(directory, state, source, language, binary, job_id, progress)
+        result = captions.export(directory, state, source, language, job_id, progress)
         with LOCK:
             _, current = project.load(state["id"])
             current["exports"].append(result)

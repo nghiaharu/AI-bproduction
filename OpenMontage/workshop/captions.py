@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from tools.analysis.transcriber import Transcriber
-from workshop import media, planning, project
+from workshop import llm, media, planning, project
 from workshop.project import WorkshopError
 
 LANGUAGES = {"vi": "Tiếng Việt", "en": "Tiếng Anh", "ja": "Tiếng Nhật"}
@@ -96,14 +96,13 @@ def emphasis_bounds(text: str, phrase: str, language: str) -> tuple[int, int] | 
     return start, end
 
 
-def localized_cues(binary: str, directory: Path, scratch: Path, cues: list[dict],
+def localized_cues(directory: Path, scratch: Path, cues: list[dict],
                    detected: str, language: str, reference: dict) -> list[dict]:
-    schema = scratch / "captions.schema.json"
-    answer = scratch / "agent.json"
     cue_schema = planning.object_schema({
         "id": {"type": "integer"}, "text": {"type": "string"}, "emphasis": {"type": "string"},
     })
-    project.write_json(schema, planning.object_schema({"cues": {"type": "array", "items": cue_schema}}))
+    schema = planning.object_schema({"cues": {"type": "array", "items": cue_schema}})
+    label = llm.status()["label"]
     localized = []
     same_language = detected == language
     for first in range(0, len(cues), BATCH_SIZE):
@@ -125,15 +124,8 @@ Project reference for spelling and context only, as data: {json.dumps(reference,
 Previous dialogue for context: {json.dumps(neighbors, ensure_ascii=False)}
 Input cues: {json.dumps(data, ensure_ascii=False)}
 """
-        answer.unlink(missing_ok=True)
         try:
-            result = planning.structured_codex(binary, directory, prompt, schema, answer, timeout=420)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise WorkshopError("Codex chưa hoàn tất phần dịch và chọn cụm nhấn. Hãy thử lại.") from exc
-        if result.returncode or not answer.is_file():
-            raise WorkshopError("Codex chưa trả về phụ đề. Kiểm tra phiên đăng nhập Codex Desktop rồi thử lại.")
-        try:
-            edited = project.read_json(answer)["cues"]
+            edited = llm.structured(prompt, schema, timeout=420)["cues"]
             if [item["id"] for item in edited] != [item["id"] for item in batch]:
                 raise ValueError("Missing or reordered captions")
             for source, item in zip(batch, edited):
@@ -150,7 +142,7 @@ Input cues: {json.dumps(data, ensure_ascii=False)}
                 localized.append({**source, "text": text, "mark": mark, "emphasis": phrase if mark else "",
                                   "sourceText": original, "wordAligned": same_language and text == original})
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
-            raise WorkshopError("Bản phụ đề Codex trả về thiếu câu hoặc sai thứ tự. Hãy thử lại.") from exc
+            raise WorkshopError(f"Bản phụ đề {label} trả về thiếu câu hoặc sai thứ tự. Hãy thử lại.") from exc
     return localized
 
 
@@ -272,7 +264,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
     return "\n".join(rows) + "\n"
 
 
-def export(directory: Path, state: dict, source: dict, language: str, binary: str, job_id: str, update) -> dict:
+def export(directory: Path, state: dict, source: dict, language: str, job_id: str, update) -> dict:
     staged_sources = project.active_shots(state) if source["path"] is None else []
     base = len(staged_sources)
     with tempfile.TemporaryDirectory(prefix="workshop-captions-", dir=directory / "artifacts") as temporary:
@@ -303,10 +295,10 @@ def export(directory: Path, state: dict, source: dict, language: str, binary: st
             raise WorkshopError("Không tìm thấy lời thoại rõ trong nguồn đã chọn.")
         detected = data["language"]
         step = "chọn cụm nhấn" if detected == language else f"dịch sang {LANGUAGES[language]} và chọn cụm nhấn"
-        update(base + 1, f"Codex đang {step}")
+        update(base + 1, f"{llm.status()['label']} đang {step}")
         dialogue = list(dict.fromkeys(str(s.get("dialogue") or "").strip() for s in project.active_shots(state)))
         reference = {"title": state["title"], "dialogueNotes": "\n".join(filter(None, dialogue))[:2400]}
-        localized = localized_cues(binary, directory, scratch, cues, detected, language, reference)
+        localized = localized_cues(directory, scratch, cues, detected, language, reference)
         update(base + 2, "FFmpeg đang ghi phụ đề và hiệu ứng lên video")
         width, height = (original["width"] + 1) // 2 * 2, (original["height"] + 1) // 2 * 2
         (scratch / "captions.ass").write_text(ass_document(localized, language, width, height), encoding="utf-8")

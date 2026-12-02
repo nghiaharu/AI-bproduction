@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import tempfile
-import time
 import zipfile
 from pathlib import Path
 from typing import Literal
@@ -18,7 +17,7 @@ from starlette.staticfiles import StaticFiles
 from backlot.server import create_app as create_backlot
 from lib.paths import REPO_ROOT
 from workshop import __version__
-from workshop import captions, jobs, media, planning, project, vertex
+from workshop import captions, jobs, llm, media, planning, project, vertex
 from workshop.project import WorkshopError
 
 UI = Path(__file__).with_name("ui")
@@ -270,11 +269,13 @@ def add_upload(directory: Path, state: dict, upload: UploadFile, role: str, shot
 
 def create_app():
     app = create_backlot()
-    app.state.codex_cache = (0.0, False)
 
     @app.exception_handler(WorkshopError)
     async def workshop_error(request: Request, exc: WorkshopError):
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    from workshop import auth
+    auth.install(app)
 
     @app.middleware("http")
     async def local_writes(request: Request, call_next):
@@ -304,13 +305,9 @@ def create_app():
     def status(force: bool = False, media_only: bool = False):
         if media_only:
             return {"media": media.media_ready()}
-        refreshed, signed_in = app.state.codex_cache
-        if force or time.monotonic() - refreshed > 30:
-            signed_in = planning.check_codex()
-            app.state.codex_cache = (time.monotonic(), signed_in)
         settings = vertex.get_settings()
         return {
-            "codex": {"installed": bool(planning.codex_binary()), "signedIn": signed_in},
+            "llm": llm.status(),
             "vertex": {"project": settings.get("project"), "checked": settings.get("checked")},
             "media": media.media_ready(), "models": vertex.MODELS,
         }
@@ -354,14 +351,6 @@ def create_app():
             _, state = project.load(pid)
             return project.public_state(state, running=pid in jobs.ACTIVE)
 
-    @app.post("/workshop/api/projects/{pid}/open-folder")
-    def open_folder(pid: str):
-        directory, _ = project.load(pid)
-        if os.name != "nt":
-            raise WorkshopError("Mở thư mục từ giao diện hiện có trên Windows.")
-        os.startfile(directory)
-        return {"ok": True}
-
     @app.post("/workshop/api/projects/{pid}/upload")
     def upload(pid: str, file: UploadFile = File(...), role: str = Form(...), shot: str | None = Form(None),
                subtitle_language: Literal["vi", "en", "ja", "und"] = Form("und")):
@@ -382,7 +371,8 @@ def create_app():
             if any(shot["takes"] for shot in state["shots"]):
                 raise WorkshopError("Dự án đã có footage. Bạn có thể sửa từng góc hoặc tạo dự án mới.")
             state["brief"] = body.brief
-            job = jobs.begin(directory, state, "plan", 1, "Codex đang phân cảnh và tự kiểm prompt",
+            llm.require_ready()
+            job = jobs.begin(directory, state, "plan", 1, f"{llm.status()['label']} đang phân cảnh và tự kiểm prompt",
                              jobs.plan_work(directory, state))
         return {"job": job}
 
@@ -562,7 +552,7 @@ def create_app():
     def caption_setup(pid: str):
         directory, state = project.load(pid)
         return {"sources": [{k: row[k] for k in ("id", "label")} for row in captions.sources(directory, state)],
-                "whisper": captions.status(), "codex": bool(planning.codex_binary())}
+                "whisper": captions.status(), "llm": llm.status()}
 
     @app.post("/workshop/api/projects/{pid}/captions", status_code=202)
     def caption_export(pid: str, payload: CaptionRequest):
@@ -576,12 +566,10 @@ def create_app():
                 raise WorkshopError("Hãy chọn một bản video có sẵn hoặc hoàn tất take trên dòng thời gian.")
             if not captions.status():
                 raise WorkshopError("Bộ chạy faster-whisper chưa sẵn sàng trong Python của ứng dụng.", 503)
-            binary = planning.codex_binary()
-            if not binary:
-                raise WorkshopError("Không tìm thấy Codex CLI để dịch và chọn cụm nhấn.", 503)
+            llm.require_ready()
             shots = len(project.active_shots(state)) if selected["path"] is None else 0
             job = jobs.begin(directory, state, "captions", shots + 4, "Chuẩn bị nguồn tạo phụ đề",
-                             jobs.caption_work(directory, state, selected, payload.language, binary))
+                             jobs.caption_work(directory, state, selected, payload.language))
         return {"job": job}
 
     from workshop.full_api import register as register_openmontage

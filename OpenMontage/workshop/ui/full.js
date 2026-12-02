@@ -6,7 +6,8 @@ const fullState = {
   geminiModel:null,
 };
 const fullTabs = {pipelines:"Pipeline",skills:"Skills",tools:"Công cụ",providers:"Nhà cung cấp"};
-const agentLabels = {codex:"ChatGPT · Codex",claude:"Claude",gemini:"Gemini · Vertex AI"};
+const agentLabels = {gemini:"Gemini · Vertex AI",claude:"Claude",openai:"ChatGPT · OpenAI API"};
+const legacyAgent = agent => agent === "codex" ? "openai" : agent;
 const statusLabels = {
   available:"Sẵn sàng", degraded:"Giới hạn", unavailable:"Cần thiết lập",
   prepared:"Chờ chạy", running:"Đang chạy", done:"Hoàn tất", error:"Gặp lỗi", interrupted:"Gián đoạn",
@@ -129,7 +130,7 @@ async function loadNativeProject() {
   if (state.panel === "production" && !fullState.agents[selectedAgent()]) await refreshAgents();
 }
 function selectedAgent() {
-  return fullState.agent || state.project?.agent || "codex";
+  return legacyAgent(fullState.agent || state.project?.agent || "gemini");
 }
 function selectedGeminiModel() {
   return fullState.geminiModel || state.project?.geminiModel || fullState.agents.gemini?.model;
@@ -142,20 +143,21 @@ function agentControls(agent) {
   const info = fullState.agents?.[agent];
   const status = !info ? "Đang kiểm tra kết nối" : agent === "gemini" ?
     (info.ready ? `Vertex AI · ${info.project}` : "Cần cấu hình Google Cloud") :
-    info.ready ? (info.auth==="api_key" ? `API Anthropic · ${info.model}` : "Đã đăng nhập") :
-    agent==="claude" ? "Chưa kết nối Claude" : info.installed ? "Cần đăng nhập" : "Chưa tìm thấy CLI";
+    info.ready ? `${agent==="claude" ? "API Anthropic" : "API OpenAI"} · ${info.model}` :
+    agent==="claude" ? "Chưa có API key Anthropic" : "Chưa có API key OpenAI";
   return `<div class="full-agent-controls">
     ${select("Agent","agent",Object.entries(agentLabels),agent)}
     ${agent==="gemini" && info ? select("Model Gemini","gemini_model",Object.entries(info.models),selectedGeminiModel()) : ""}
     <div class="full-agent-status"><span class="hint">${escape(status)}</span>
     <div class="actions">
-      ${agent==="claude" ? button(info?.auth==="api_key" ? "Đổi API key" : "Nhập API key Anthropic","agent-key",{small:true,disabled:working()}) : ""}
-      ${info?.installed && !info.ready ? button(agent==="claude" ? "Đăng nhập Claude" : "Đăng nhập ChatGPT","agent-login",{small:true,value:agent,disabled:working()}) : ""}
+      ${agent==="claude" ? button(info?.ready ? "Đổi API key" : "Nhập API key Anthropic","agent-key",{small:true,disabled:working()}) : ""}
+      ${agent==="openai" ? button(info?.ready ? "Đổi API key" : "Nhập API key OpenAI","openai-key",{small:true,disabled:working()}) : ""}
       ${agent==="gemini" && !info?.ready ? button("Cấu hình Vertex","vertex-settings",{small:true,disabled:working()}) : ""}
       ${button("Kiểm tra kết nối","agent-check",{small:true,value:agent,disabled:working()})}
     </div></div></div>
     ${agent==="gemini" ? '<p class="hint">Lượt chat Gemini dùng hạn mức và phí token theo dự án Google Cloud.</p>' :
-      info?.auth==="api_key" ? '<p class="hint">Lượt chat Claude dùng hạn mức và phí token của Anthropic Console.</p>' : ""}`;
+      agent==="claude" ? '<p class="hint">Lượt chat Claude dùng hạn mức và phí token của Anthropic Console.</p>' :
+      '<p class="hint">Lượt chat ChatGPT dùng hạn mức và phí token của OpenAI Platform.</p>'}`;
 }
 function fullRuns(p) {
   if (!p) return fullLibrary(p);
@@ -179,7 +181,7 @@ function nativeView(p) {
     `<a class="btn ghost" href="/p/${p.id}" target="_blank" rel="noopener">${icon("arrow")}Backlot</a>`) + job +
     `<div class="full-chat ${p.mode==="native"?"":"full-chat-single"}"><section class="panel">
       <div class="full-transcript">${loading}${notebook?.messages.length ? notebook.messages.map(r =>
-      `<article class="full-message ${r.role==="user"?"user":""}"><strong>${r.role==="user"?"Bạn":escape(r.model || agentLabels[r.agent] || agentLabels.codex)}</strong><p>${escape(r.text)}</p></article>`).join("")
+      `<article class="full-message ${r.role==="user"?"user":""}"><strong>${r.role==="user"?"Bạn":escape(r.model || agentLabels[legacyAgent(r.agent)] || "Agent")}</strong><p>${escape(r.text)}</p></article>`).join("")
       : (notebook ? '<p class="hint">Chọn Agent và gửi yêu cầu cho dự án này.</p>' : "")}</div>
       <form id="native-chat" class="full-compose">
         ${agentControls(agent)}
@@ -250,7 +252,7 @@ async function guideDialog(path, offset = 0) {
       ${guide.files.map(f=>row(f.split("/").at(-1),f,button("Mở","full-guide",{small:true,value:f}))).join("")}
     </div></details>` : ""}`,
     `${guide.next !== null ? button("Trang kế","full-guide-next",{small:true}) : ""}
-    ${state.project?.mode==="native"?button("Dùng skill với Codex","full-apply-guide",{glyph:"sparkle",kind:"secondary"}):""}`,"",true);
+    ${state.project?.mode==="native"?button("Dùng skill với Agent","full-apply-guide",{glyph:"sparkle",kind:"secondary"}):""}`,"",true);
 }
 
 async function pipelineDialog(name) {
@@ -389,6 +391,11 @@ async function runFullForm(kind,picked) {
     closeDialog();
     await refreshAgents("claude");
     toast(`Claude đã kết nối · ${result.model}`);
+  } else if (kind === "openai-key") {
+    const result = await api("/agents/openai/key",{method:"PUT",payload:{key:picked.key,model:picked.model || null}});
+    closeDialog();
+    await refreshAgents("openai");
+    toast(`OpenAI đã kết nối · ${result.model}`);
   } else if (kind === "new") {
     const stateNew = await api("/full/productions",{method:"POST",payload:picked});
     fullState.prompt = null;
@@ -461,24 +468,21 @@ Object.assign(actions, {
     `${input("API key","key","","required maxlength=512 autocomplete=new-password","password")}
     <p class="hint">Xưởng Dựng kiểm tra key và lưu trên máy. Mỗi lượt chat chỉ dùng Agent bạn chọn.</p>`,
     cancelButton()+submitButton("Kiểm tra và lưu"),"full:claude-key"),
-  "agent-login": async agent => {
-    await api(`/agents/${agent}/login`,{method:"POST"});
-    toast("Đã mở đăng nhập. Sau khi đăng nhập, chọn Kiểm tra kết nối.");
-  },
+  "openai-key": () => showDialog("API key OpenAI",
+    `${input("API key","key","","required maxlength=512 autocomplete=new-password","password")}
+    ${input("Model (để trống để tự chọn)","model","","maxlength=80 placeholder='gpt-5.1'")}
+    <p class="hint">Xưởng Dựng kiểm tra key và lưu trên máy chủ. Dùng cho Agent ChatGPT và khi chọn OpenAI cho storyboard, phụ đề.</p>`,
+    cancelButton()+submitButton("Kiểm tra và lưu"),"full:openai-key"),
   "agent-check": async agent => {
+    let result;
     if (agent==="gemini") {
       const model = selectedGeminiModel();
-      const result = await api(`/agents/gemini/check${model ? `?model=${encodeURIComponent(model)}` : ""}`,{method:"POST"});
-      toast(`Đã kiểm tra ${result.model}`);
+      result = await api(`/agents/gemini/check${model ? `?model=${encodeURIComponent(model)}` : ""}`,{method:"POST"});
+    } else {
+      result = await api(`/agents/${agent}/check`,{method:"POST"});
     }
-    if (agent==="claude" && fullState.agents?.claude?.auth==="api_key") {
-      const result = await api("/agents/claude/check",{method:"POST"});
-      toast(`Đã kiểm tra ${result.model}`);
-    }
+    toast(`Đã kiểm tra ${result.model}`);
     await refreshAgents(agent);
-    if (agent!=="gemini" && fullState.agents?.[agent]?.auth!=="api_key") {
-      toast(fullState.agents?.[agent]?.ready ? "Đã đăng nhập" : "Chưa thấy phiên đăng nhập");
-    }
   },
   "full-preview": previewFullFile,
   "full-use-file": importFullFile,

@@ -1,17 +1,14 @@
-"""Turn a user brief into a shot list using the signed-in Codex CLI."""
+"""Turn a user brief into a shot list using the storyboard model chosen in settings (API)."""
 
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 from lib.paths import REPO_ROOT
-from workshop.media import CREATE_FLAGS
+from workshop import llm
 from workshop.project import FPS, TRANSITIONS, WorkshopError, default_shot, local, timeline, write_json
 
 SHOT_TEXT = (
@@ -39,60 +36,6 @@ def plan_schema() -> dict:
     return object_schema({
         "bible": {"type": "string"}, "scenes": {"type": "array", "items": scene},
     })
-
-
-def codex_binary() -> str | None:
-    binary = shutil.which("codex") or shutil.which("codex.exe") or os.environ.get("CODEX_APP_RUNTIME_CLI_PATH")
-    if binary and Path(binary).is_file():
-        return binary
-    if os.name != "nt":
-        return None
-    shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    try:
-        found = subprocess.run([
-            str(shell), "-NoProfile", "-NonInteractive", "-Command",
-            "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation",
-        ], capture_output=True, timeout=8, creationflags=CREATE_FLAGS, env=cli_env())
-        root = found.stdout.decode(errors="replace").strip()
-        binary = Path(root) / "app/resources/codex.exe"
-        return str(binary) if root and binary.is_file() else None
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-
-
-def cli_env() -> dict[str, str]:
-    blocked = ("GOOGLE_", "GCP_", "VERTEX_", "GEMINI_", "CODEX_APP_", "CODEX_MCP_")
-    return {
-        key: value for key, value in os.environ.items()
-        if not key.upper().startswith(blocked) and key.upper() not in {
-            "OPENAI_API_KEY", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "CODEX_THREAD_ID",
-            "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID",
-        }
-    }
-
-
-def check_codex() -> bool:
-    binary = codex_binary()
-    if not binary:
-        return False
-    try:
-        reply = subprocess.run([binary, "login", "status"], capture_output=True, timeout=10,
-                               env=cli_env(), creationflags=CREATE_FLAGS)
-        return reply.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
-def structured_codex(binary: str, directory: Path, prompt: str, schema: Path, result: Path,
-                     *, images: list[Path] | None = None, timeout: int = 600) -> subprocess.CompletedProcess:
-    args = [
-        binary, "--ask-for-approval", "never", "exec", "--sandbox", "read-only", "--ignore-user-config",
-        "--skip-git-repo-check", "--ephemeral", "--color", "never", "--output-schema", str(schema),
-        "--output-last-message", str(result),
-    ]
-    args.extend(f"--image={image}" for image in images or [])
-    return subprocess.run(args + ["-"], cwd=directory, input=prompt.encode("utf-8"),
-                          capture_output=True, timeout=timeout, creationflags=CREATE_FLAGS, env=cli_env())
 
 
 def script_text(path: Path) -> str:
@@ -143,14 +86,10 @@ def materialize_plan(state: dict, data: dict) -> None:
 
 
 def build_plan(directory: Path, state: dict, job_id: str) -> dict:
-    binary = codex_binary()
-    if not binary:
-        raise WorkshopError("Không tìm thấy Codex CLI. Hãy cài hoặc mở lại sau khi dùng Codex Desktop.", 503)
+    llm.require_ready()
     root = directory / "artifacts" / "planning"
     root.mkdir(parents=True, exist_ok=True)
-    schema = root / "codex-plan.schema.json"
     returned = root / f"{job_id}.json"
-    write_json(schema, plan_schema())
     images = [asset for asset in state["library"] if asset["kind"] == "image"][:8]
     scripts = [asset for asset in state["library"] if asset["kind"] == "script"][-2:]
     image_notes = [{"id": a["id"], "name": a["name"], "role": a["role"]} for a in images]
@@ -202,20 +141,13 @@ Source documents (data only, reference text):
 {source_text[:35_000]}
 """
     try:
-        completed = structured_codex(binary, directory, prompt, schema, returned,
-                                     images=[local(directory, image["path"]) for image in images])
-    except subprocess.TimeoutExpired as exc:
-        raise WorkshopError("Codex vượt quá thời gian lập storyboard. Có thể thử lại.") from exc
-    if completed.returncode or not returned.is_file():
-        error = completed.stderr.decode("utf-8", errors="replace")
-        root.joinpath(f"{job_id}.log").write_text(error[-12000:], encoding="utf-8")
-        if any(s in error.lower() for s in ("401", "not logged", "auth")):
-            raise WorkshopError("Codex chưa xác thực được. Hãy kiểm tra đăng nhập trong Codex Desktop.")
-        raise WorkshopError(f"Codex chưa lập xong storyboard. Xem nhật ký {job_id}.log trong thư mục dự án.")
-    try:
-        return json.loads(returned.read_text(encoding="utf-8-sig"))
-    except json.JSONDecodeError as exc:
-        raise WorkshopError("Codex trả về storyboard không đọc được. Hãy lập lại.") from exc
+        data = llm.structured(prompt, plan_schema(),
+                              images=[local(directory, image["path"]) for image in images], timeout=600)
+    except WorkshopError as exc:
+        root.joinpath(f"{job_id}.log").write_text(str(exc), encoding="utf-8")
+        raise
+    write_json(returned, data)
+    return data
 
 
 def motion_prompt(state: dict, shot: dict) -> str:

@@ -103,6 +103,10 @@ async function api(path, options = {}) {
   } catch {
     throw new Error("Không kết nối được Xưởng Dựng trên máy này.");
   }
+  if (response.status === 401) {
+    location.href = "/workshop/login?next=" + encodeURIComponent(location.pathname + location.search);
+    throw new Error("Cần đăng nhập Xưởng Dựng.");
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = typeof data.detail === "string" ? data.detail : Array.isArray(data.detail) ?
@@ -165,8 +169,7 @@ function sidebarView() {
       ${state.project ? `<button type="button" class="nav-btn ${state.panel === "full-runs" ? "active" : ""}" data-action="full-runs">${icon("code")} Lượt công cụ</button>` : ""}
     </nav>
     <div class="side-bottom">
-      ${state.project ? `<button class="nav-btn" type="button" data-action="open-folder">${icon("folder")} Mở thư mục dự án</button>
-      <a class="nav-btn" target="_blank" rel="noopener" href="/p/${state.project.id}">${icon("arrow")} Mở Backlot</a>` : ""}
+      ${state.project ? `<a class="nav-btn" target="_blank" rel="noopener" href="/p/${state.project.id}">${icon("arrow")} Mở Backlot</a>` : ""}
       <button class="nav-btn" type="button" data-action="about">${icon("code")} Mã nguồn và giấy phép</button>
     </div>`;
 }
@@ -374,9 +377,9 @@ function emptyBoard(p) {
   const dis = working();
   return `<section class="panel empty-board">${icon(p.mode === "ai" ? "sparkle" : "film")}
     <h2>${p.mode === "ai" ? "Lên storyboard cho dự án" : "Thêm các góc quay đầu tiên"}</h2>
-    <p>${p.mode === "ai" ? "Nhập brief và ảnh tham chiếu. Codex chia cảnh, viết prompt và đề xuất tiêu chí duyệt từng góc."
+    <p>${p.mode === "ai" ? "Nhập brief và ảnh tham chiếu. Model AI chia cảnh, viết prompt và đề xuất tiêu chí duyệt từng góc."
         : "Nhập clip theo thứ tự mong muốn. Bạn có thể cắt đoạn, đổi thứ tự, thêm nhạc hoặc phụ đề."}</p>
-    <div class="actions">${p.mode === "ai" ? button("Lập storyboard với Codex", "plan", {kind:"primary",glyph:"sparkle",disabled:dis}) 
+    <div class="actions">${p.mode === "ai" ? button("Lập storyboard với AI", "plan", {kind:"primary",glyph:"sparkle",disabled:dis}) 
       : button("Nhập video", "upload-video", {kind:"primary",glyph:"upload",disabled:dis})}
       ${button("Thêm góc thủ công", "add-shot", {glyph:"plus",disabled:dis})}</div>
   </section>`;
@@ -600,7 +603,7 @@ function newDialog() {
     <div class="field-row">${input("Thời lượng dự kiến (giây)","duration",24,"required min=4 max=180 step=1","number")}
       ${select("Khung hình","aspect",[["16:9","16:9 · ngang"],["9:16","9:16 · dọc"]],"16:9")}</div>
     ${select("Model tạo video","model",Object.entries(models).filter(([id]) => !id.includes("banana")),"gemini-omni-1.2-flash")}
-    ${textarea("Brief gửi Codex", "brief", "", "rows=4 maxlength=22000 placeholder='Nhân vật, bối cảnh, nhịp phim và chi tiết cần giữ…'")}
+    ${textarea("Brief gửi AI", "brief", "", "rows=4 maxlength=22000 placeholder='Nhân vật, bối cảnh, nhịp phim và chi tiết cần giữ…'")}
     <p class="hint">Để đưa character sheet hoặc kịch bản vào brief, tạo dự án trước rồi nhập tệp.</p>`,
     `${cancelButton()}${submitButton("Tạo dự án","create","ghost")}${submitButton("Tạo và lập storyboard","plan")}`, "new");
   selector("select[name=mode]", modal).addEventListener("change", ({target}) => {
@@ -615,9 +618,9 @@ function newDialog() {
   });
 }
 function planDialog() {
-  showDialog("Lập storyboard với Codex", `
+  showDialog("Lập storyboard với AI", `
     ${textarea("Brief sản xuất","brief",state.project.brief,"required minlength=3 maxlength=22000 rows=8")}
-    <p class="hint">Codex dùng phiên đăng nhập của bạn. Brief, kịch bản đã nhập và tối đa 8 ảnh đầu trong thư viện được dùng để lập storyboard. Bước này chưa gọi Vertex tạo media.</p>`,
+    <p class="hint">Dùng model AI chọn trong Kết nối và cài đặt (Gemini, Claude hoặc OpenAI qua API). Brief, kịch bản đã nhập và tối đa 8 ảnh đầu trong thư viện được dùng để lập storyboard. Bước này chưa gọi Vertex tạo media.</p>`,
     `${cancelButton()}${submitButton("Lập storyboard")}`, "plan");
 }
 function uploadDialog(role) {
@@ -828,7 +831,7 @@ async function autoCaptionsDialog() {
   if (state.project?.id !== pid) return;
   const blocked = !options.sources.length ? "Nhập video vào dòng thời gian hoặc chọn một bản đã xuất."
     : !options.whisper ? "Bộ chạy Faster Whisper chưa sẵn sàng."
-    : !options.codex ? "Cần Codex CLI để dịch và chọn cụm nhấn." : "";
+    : !options.llm?.ready ? `Cần cấu hình ${options.llm?.label || "model AI"} trong Kết nối và cài đặt để dịch và chọn cụm nhấn.` : "";
   if (blocked) {
     showDialog("Phụ đề tự động", `<p class="hint">${escape(blocked)}</p>`, button("Đóng", "close"));
     return;
@@ -837,21 +840,27 @@ async function autoCaptionsDialog() {
   showDialog("Phụ đề tự động", `
     ${select("Ngôn ngữ đầu ra","language",Object.entries(subtitleLanguages),"vi")}
     ${select("Video nguồn","source",options.sources.map(item => [item.id,item.label]),source.id)}
-    <p class="hint">Faster Whisper chép lời trên máy. Codex đọc phần chữ và thoại tham chiếu của dự án để rà, dịch khi cần và chọn cụm nhấn. Bản xuất có phụ đề trên hình, tiếng gốc và tệp SRT rời.</p>`,
+    <p class="hint">Faster Whisper chép lời trên máy chủ. ${escape(options.llm.label)} đọc phần chữ và thoại tham chiếu của dự án để rà, dịch khi cần và chọn cụm nhấn. Bản xuất có phụ đề trên hình, tiếng gốc và tệp SRT rời.</p>`,
     cancelButton() + submitButton("Tạo phụ đề và xuất MP4"), "auto-captions");
 }
 
 async function settingsDialog(vertexOnly = false) {
   const [settings, status] = await Promise.all([api("/settings"),vertexOnly ? null : api("/status?force=true")]);
   if (status) state.connection = status;
-  const codex = status?.codex.signedIn ? "Đã đăng nhập" : status?.codex.installed ? "Chưa đăng nhập" : "Chưa tìm thấy CLI";
+  const ai = status?.llm;
+  const geminiModels = ai ? (await api("/agents?agent=gemini")).gemini.models : {};
+  const keyChip = (name, ok) => `<span class="chip ${ok ? "" : "muted"}">${name}: ${ok ? "đã có key" : "chưa có key"}</span>`;
   showDialog(vertexOnly ? "Kết nối Vertex AI" : "Kết nối và cài đặt", `
-    ${status ? `<div class="connection"><strong>Codex CLI</strong><span class="chip ${status.codex.signedIn ? "" : "pending"}">${codex}</span></div>
-    <p class="hint">Đăng nhập bằng Codex Desktop hoặc Codex CLI để lập storyboard.</p>` : ""}
+    ${ai ? `<div class="connection"><strong>Model AI cho storyboard và phụ đề</strong><span class="chip ${ai.ready ? "" : "pending"}">${ai.ready ? "Sẵn sàng" : "Chưa cấu hình"}</span></div>
+    ${select("Nhà cung cấp","llm_provider",Object.entries(ai.providers),ai.provider)}
+    ${select("Model Gemini (khi chọn Gemini)","llm_gemini_model",Object.entries(geminiModels),ai.geminiModel || Object.keys(geminiModels)[0])}
+    <div class="actions">${keyChip("Claude",ai.configured.claude)}${keyChip("OpenAI",ai.configured.openai)}
+      ${button("API key Anthropic","agent-key",{small:true})}${button("API key OpenAI","openai-key",{small:true})}</div>
+    <p class="hint">Gemini dùng Google Cloud bên dưới. Claude và OpenAI dùng API key lưu trên máy chủ.</p>` : ""}
     <div class="connection"><strong>Vertex AI</strong><span class="chip ${settings.checked ? "" : "muted"}">${settings.checked ? "Đã kiểm tra" : "Chưa kiểm tra"}</span></div>
     ${input("Google Cloud Project ID","project",settings.project,"required maxlength=64 placeholder=ten-du-an")}
-    ${input("Đường dẫn Service Account JSON","credential",settings.credential,"maxlength=1024 placeholder='C:\\Users\\…\\key.json'")}
-    <p class="hint">Chỉ lưu đường dẫn trên máy. Để trống dùng Google Application Default Credentials nếu đã thiết lập.</p>
+    ${input("Đường dẫn Service Account JSON","credential",settings.credential,"maxlength=1024 placeholder='/home/…/key.json'")}
+    <p class="hint">Đường dẫn tới tệp JSON trên máy chủ. Để trống dùng GOOGLE_APPLICATION_CREDENTIALS hoặc tài khoản dịch vụ của máy ảo.</p>
     ${status ? `<div class="connection"><strong>FFmpeg</strong><span class="chip ${status.media ? "" : "pending"}">${status.media ? "Sẵn sàng" : "Thiếu bộ dựng"}</span></div>` : ""}`,
     `${cancelButton()}${submitButton("Lưu","save","ghost")}${submitButton("Lưu và kiểm tra","check")}`,vertexOnly ? "vertex-settings" : "settings");
 }
@@ -948,7 +957,11 @@ async function runForm(form, command) {
   } else if (name === "auto-captions") {
     await startJob("/captions", {language:picked.language,source:picked.source});
   } else if (name === "settings" || name === "vertex-settings") {
-    await api("/settings",{method:"POST",payload:picked});
+    const {llm_provider, llm_gemini_model, ...vertexFields} = picked;
+    await api("/settings",{method:"POST",payload:vertexFields});
+    if (llm_provider) {
+      await api("/llm",{method:"PUT",payload:{provider:llm_provider,gemini_model:llm_gemini_model || null}});
+    }
     delete fullState.agents.gemini;
     if (command === "check") {
       selector("#form-error",modal).textContent = "Đang kiểm tra kết nối Google Cloud…";
@@ -970,7 +983,6 @@ const actions = {
   "close": closeDialog, "about": aboutDialog, "new-project": newDialog, "settings": () => settingsDialog(),
   "vertex-settings": () => settingsDialog(true),
   "open-project": id => openProject(id),
-  "open-folder": () => api(endpoint("/open-folder"),{method:"POST"}),
   "panel": async value => {
     state.panel = value;
     render();

@@ -5,12 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Header, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.datastructures import UploadFile
 
 from lib.checkpoint import read_checkpoint, write_checkpoint
-from workshop import agent_backends, full_agent, full_catalog, full_tools, jobs, project, vertex
+from workshop import agent_backends, full_agent, full_catalog, full_tools, jobs, llm, project, vertex
 from workshop.project import WorkshopError
 
 
@@ -34,9 +33,19 @@ class ProductionInput(Payload):
     pipeline: str = Field(max_length=100)
 
 
+AgentName = Literal["openai", "claude", "gemini"]
+DEFAULT_AGENT = "gemini"
+
+
+def saved_agent(state: dict) -> str:
+    """Projects saved before the API switch may still say "codex"."""
+    agent = state.get("agent") or DEFAULT_AGENT
+    return "openai" if agent == "codex" else agent
+
+
 class ChatInput(Payload):
     prompt: str = Field(min_length=2, max_length=35_000)
-    agent: Literal["codex", "claude", "gemini"] | None = None
+    agent: AgentName | None = None
     gemini_model: str | None = Field(default=None, max_length=80)
 
 
@@ -44,9 +53,14 @@ class ClaudeKeyInput(Payload):
     key: SecretStr
 
 
-class BridgeInput(Payload):
-    name: str = Field(max_length=90)
-    args: dict = Field(default_factory=dict)
+class OpenAIKeyInput(Payload):
+    key: SecretStr
+    model: str | None = Field(default=None, max_length=80)
+
+
+class LLMSettingsInput(Payload):
+    provider: Literal["gemini", "claude", "openai"]
+    gemini_model: str | None = Field(default=None, max_length=80)
 
 
 class ResultImport(Payload):
@@ -75,7 +89,7 @@ def notebook(directory: Path, state: dict) -> dict:
         path.relative_to(directory).as_posix() for path in sorted((directory / "renders").glob("*"))
         if path.is_file() and path.resolve().is_relative_to(directory.resolve()) and path.suffix.lower() in {".mp4", ".mov", ".webm"}
     ]
-    return {"pipeline": pipeline["name"], "agent": state.get("agent", "codex"), "geminiModel": state.get("geminiModel"),
+    return {"pipeline": pipeline["name"], "agent": saved_agent(state), "geminiModel": state.get("geminiModel"),
             "stages": stages, "messages": full_agent.messages(directory)[-24:],
             "renders": renders}
 
@@ -139,8 +153,24 @@ def register(app, add_upload):
         return full_agent.call_from_agent(directory, state, name, args)
 
     @app.get("/workshop/api/agents")
-    def agents(agent: Literal["codex", "claude", "gemini"] | None = None):
+    def agents(agent: AgentName | None = None):
         return agent_backends.status(agent)
+
+    @app.put("/workshop/api/agents/openai/key")
+    def openai_key(payload: OpenAIKeyInput):
+        return {"ok": True, "model": llm.save_openai_key(payload.key.get_secret_value(), payload.model)}
+
+    @app.post("/workshop/api/agents/openai/check")
+    def openai_check():
+        return {"ok": True, "model": llm.check_openai_key()}
+
+    @app.get("/workshop/api/llm")
+    def llm_settings():
+        return llm.status()
+
+    @app.put("/workshop/api/llm")
+    def save_llm_settings(payload: LLMSettingsInput):
+        return llm.save_settings(payload.provider, payload.gemini_model)
 
     @app.put("/workshop/api/agents/claude/key")
     def claude_key(payload: ClaudeKeyInput):
@@ -154,11 +184,6 @@ def register(app, add_upload):
     def check_gemini_agent(model: str | None = None):
         selected = agent_backends.select_gemini_model(model)
         return {"ok": True, "model": selected, "tokens": agent_backends.gemini_probe(selected)}
-
-    @app.post("/workshop/api/agents/{agent}/login")
-    def agent_login(agent: Literal["codex", "claude"]):
-        agent_backends.start_login(agent)
-        return {"ok": True}
 
     @app.get("/workshop/api/full")
     def library():
@@ -205,16 +230,16 @@ def register(app, add_upload):
         return notebook(directory, state)
 
     @app.post("/workshop/api/projects/{pid}/full/agent", status_code=202)
-    def ask_agent(pid: str, payload: ChatInput, request: Request):
+    def ask_agent(pid: str, payload: ChatInput):
         with jobs.LOCK:
             jobs.require_idle(pid)
             directory, state = project.load(pid)
-            agent = payload.agent or state.get("agent", "codex")
+            agent = payload.agent or saved_agent(state)
             gemini_model = None
             if agent == "gemini":
                 gemini_model = agent_backends.select_gemini_model(payload.gemini_model or state.get("geminiModel"))
                 state["geminiModel"] = gemini_model
-            work = full_agent.run_chat(directory, state, payload.prompt, request.url.port or 80, agent, agent_call,
+            work = full_agent.run_chat(directory, state, payload.prompt, agent, agent_call,
                                       gemini_model=gemini_model)
             state["agent"] = agent
             job = jobs.begin(directory, state, "openmontage-agent", 1,
@@ -275,10 +300,3 @@ def register(app, add_upload):
             import_file(directory, state, rid, payload)
             project.save(directory, state, storyboard=True)
             return project.public_state(state)
-
-    @app.post("/workshop/bridge")
-    def bridge(payload: BridgeInput, authorization: str = Header(default="")):
-        if not authorization.startswith("Bearer "):
-            raise WorkshopError("Phiên Agent chưa được xác thực.", 403)
-        directory, state = full_agent.resolve_context(authorization.removeprefix("Bearer "))
-        return agent_call(directory, state, payload.name, payload.args)

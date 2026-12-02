@@ -1,14 +1,6 @@
-"""Small stdio MCP adapter for the authenticated local workshop bridge."""
+"""Project tool definitions shared by the API production agents (Claude, Gemini, OpenAI)."""
 
 from __future__ import annotations
-
-import json
-import os
-import sys
-import urllib.error
-import urllib.request
-
-from workshop import __version__
 
 
 def tool(name: str, description: str, fields: dict | None = None, needed: tuple[str, ...] = ()) -> dict:
@@ -16,8 +8,6 @@ def tool(name: str, description: str, fields: dict | None = None, needed: tuple[
         "name": name, "description": description,
         "inputSchema": {"type": "object", "properties": fields or {}, "required": list(needed),
                         "additionalProperties": False},
-        "annotations": {"readOnlyHint": name not in {"run_tool", "save_checkpoint", "write_project_text", "import_result"},
-                        "destructiveHint": False, "openWorldHint": False},
     }
 
 
@@ -49,60 +39,3 @@ TOOLS = [
     tool("run_tool", "Run a local registry tool or prepare a receipt requiring user confirmation for external or billed work.",
          {"name": STR, "inputs": {"type": "object"}}, ("name", "inputs")),
 ]
-
-
-def backend(name: str, arguments: dict) -> dict:
-    request = urllib.request.Request(
-        os.environ["XDP_AGENT_ENDPOINT"], method="POST",
-        data=json.dumps({"name": name, "args": arguments}, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Authorization": "Bearer " + os.environ["XDP_AGENT_TOKEN"],
-            "Content-Type": "application/json",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=3600) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as exc:
-        try:
-            return {"error": json.load(exc).get("detail", str(exc))}
-        except (OSError, ValueError):
-            return {"error": str(exc)}
-
-
-def dispatch(method: str, params: dict) -> dict:
-    if method == "initialize":
-        return {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}},
-                "serverInfo": {"name": "OpenMontage Workshop", "version": __version__}}
-    if method == "ping":
-        return {}
-    if method == "tools/list":
-        return {"tools": TOOLS}
-    if method == "tools/call":
-        result = backend(params["name"], params.get("arguments", {}))
-        return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
-                "isError": "error" in result}
-    raise KeyError(method)
-
-
-def main() -> None:
-    for line in sys.stdin.buffer:
-        try:
-            message = json.loads(line)
-        except ValueError:
-            continue
-        if "id" not in message:
-            continue
-        response = {"jsonrpc": "2.0", "id": message["id"]}
-        try:
-            response["result"] = dispatch(message["method"], message.get("params", {}))
-        except KeyError:
-            response["error"] = {"code": -32601, "message": "Method or argument unavailable"}
-        except Exception as exc:
-            response["error"] = {"code": -32603, "message": str(exc)}
-        sys.stdout.buffer.write((json.dumps(response, ensure_ascii=False) + "\n").encode("utf-8"))
-        sys.stdout.buffer.flush()
-
-
-if __name__ == "__main__":
-    main()

@@ -1,24 +1,17 @@
-"""Connect one production agent per turn using its configured credentials."""
+"""Connect one production agent per turn using its API credentials."""
 
 from __future__ import annotations
 
 import json
-import os
-import platform
-import shutil
-import subprocess
-import sys
 from pathlib import Path
 from urllib.parse import quote
 
 import requests
 
-from lib.paths import REPO_ROOT
-from workshop import full_tools, planning, project, vertex
-from workshop.media import CREATE_FLAGS
+from workshop import project, vertex
 from workshop.project import WorkshopError
 
-LABELS = {"codex": "ChatGPT · Codex", "claude": "Claude", "gemini": "Gemini · Vertex AI"}
+LABELS = {"openai": "ChatGPT · OpenAI API", "claude": "Claude", "gemini": "Gemini · Vertex AI"}
 GEMINI_MODEL = "gemini-3.5-flash"
 GEMINI_MODELS = {
     "gemini-3.5-flash": "Gemini 3.5 Flash",
@@ -32,49 +25,17 @@ ANTHROPIC = "https://api.anthropic.com/v1"
 CLAUDE_TURNS = 24
 
 
-def claude_binary() -> str | None:
-    arch = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
-    bundled = REPO_ROOT / ".runtime" / "claude" / "node_modules" / "@anthropic-ai" / f"claude-code-win32-{arch}"
-    candidates = [
-        shutil.which("claude"),
-        str(Path.home() / ".local" / "bin" / "claude.exe"),
-        str(bundled / "claude.exe"),
-    ]
-    return next((name for name in candidates if name and Path(name).is_file()), None)
-
-
-def cli_environment(agent: str) -> dict[str, str]:
-    allowed = set(planning.cli_env())
-    env = {key: value for key, value in full_tools.full_env(credentials=False).items() if key in allowed}
-    env["PYTHONUTF8"] = "1"
-    if agent == "claude":
-        env = {key: value for key, value in env.items()
-               if not key.upper().startswith(("ANTHROPIC_", "CLAUDE_CODE_"))}
-        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
-        env["DISABLE_AUTOUPDATER"] = "1"
-    return env
-
-
-def claude_signed_in(binary: str) -> bool:
-    try:
-        reply = subprocess.run([binary, "auth", "status", "--json"], capture_output=True, timeout=15,
-                               env=cli_environment("claude"), creationflags=CREATE_FLAGS)
-        return reply.returncode == 0 and bool(json.loads(reply.stdout).get("loggedIn"))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return False
-
-
 def claude_config() -> dict:
     path = vertex.home() / "claude-agent.json"
     return project.read_json(path) if path.is_file() else {}
 
 
-def anthropic_request(key: str, route: str, payload: dict | None = None) -> dict:
+def anthropic_request(key: str, route: str, payload: dict | None = None, timeout: int = 150) -> dict:
     headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
     try:
         response = requests.request("GET" if payload is None else "POST", f"{ANTHROPIC}/{route}",
                                     headers=headers, json=payload, allow_redirects=False,
-                                    timeout=(10, 25 if payload is None else 150))
+                                    timeout=(10, 25 if payload is None else timeout))
     except requests.RequestException as exc:
         raise WorkshopError("Không nhận được phản hồi từ Anthropic.", 502) from exc
     if response.status_code in {401, 403}:
@@ -139,17 +100,16 @@ def gemini_probe(model: str = GEMINI_MODEL) -> int:
 
 
 def status(agent: str | None = None) -> dict:
+    from workshop import llm
     result = {}
-    if agent in {None, "codex"}:
-        codex = planning.codex_binary()
-        result["codex"] = {"label": LABELS["codex"], "installed": bool(codex),
-                           "ready": bool(codex and planning.check_codex())}
+    if agent in {None, "openai"}:
+        openai_key = llm.openai_config()
+        result["openai"] = {"label": LABELS["openai"], "ready": bool(openai_key), "auth": "api_key",
+                            "model": openai_key.get("model")}
     if agent in {None, "claude"}:
-        claude = claude_binary()
         claude_key = claude_config()
-        result["claude"] = {"label": LABELS["claude"], "installed": bool(claude),
-                            "ready": bool(claude_key or (claude and claude_signed_in(claude))),
-                            "auth": "api_key" if claude_key else "session", "model": claude_key.get("model")}
+        result["claude"] = {"label": LABELS["claude"], "ready": bool(claude_key), "auth": "api_key",
+                            "model": claude_key.get("model")}
     if agent in {None, "gemini"}:
         settings = vertex.get_settings()
         credential = settings.get("credential")
@@ -157,66 +117,6 @@ def status(agent: str | None = None) -> dict:
         result["gemini"] = {"label": LABELS["gemini"], "model": GEMINI_MODEL, "ready": configured,
                             "models": GEMINI_MODELS, "project": settings.get("project") or None}
     return result
-
-
-def start_login(agent: str) -> None:
-    if agent == "codex":
-        binary, args = planning.codex_binary(), ["login"]
-    elif agent == "claude":
-        binary, args = claude_binary(), ["auth", "login"]
-    else:
-        raise WorkshopError("Dùng cấu hình Google Cloud hiện có để kết nối Gemini.")
-    if not binary:
-        raise WorkshopError("Chưa tìm thấy CLI để mở phiên đăng nhập.", 503)
-    if os.name != "nt":
-        raise WorkshopError("Chạy lệnh đăng nhập CLI trên máy, rồi kiểm tra lại kết nối.")
-    with_login = cli_environment(agent)
-    subprocess.Popen([binary, *args], cwd=Path.home(), env=with_login,
-                     creationflags=subprocess.CREATE_NEW_CONSOLE)
-
-
-def cli_chat(agent: str, binary: str, directory: Path, prompt: str, local_env: dict, output: Path) -> str:
-    if agent == "codex":
-        command = [
-            binary, "-a", "never", "exec", "-s", "workspace-write", "--skip-git-repo-check",
-            "--ignore-user-config", "--ephemeral", "--color", "never",
-            "-c", "mcp_servers.openmontage.command=" + json.dumps(sys.executable),
-            "-c", 'mcp_servers.openmontage.args=["-m","workshop.agent_mcp"]',
-            "-c", "mcp_servers.openmontage.cwd=" + json.dumps(str(REPO_ROOT)),
-            "-c", 'mcp_servers.openmontage.env_vars=["XDP_AGENT_TOKEN","XDP_AGENT_ENDPOINT","PYTHONPATH","PYTHONUTF8"]',
-            "-c", "mcp_servers.openmontage.startup_timeout_sec=25",
-            "-c", "mcp_servers.openmontage.tool_timeout_sec=3600",
-            "--output-last-message", str(output), "-",
-        ]
-    else:
-        mcp = {"mcpServers": {"openmontage": {
-            "type": "stdio", "command": sys.executable, "args": ["-m", "workshop.agent_mcp"],
-        }}}
-        command = [
-            binary, "-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
-            "--mcp-config", json.dumps(mcp), "--restricted", "--tools", "", "--allowedTools", "mcp__openmontage",
-            "--permission-mode", "dontAsk", "--max-turns", "36",
-        ]
-    try:
-        completed = subprocess.run(command, cwd=directory, input=prompt.encode("utf-8"), capture_output=True,
-                                   env={**cli_environment(agent), **local_env}, timeout=5400, creationflags=CREATE_FLAGS)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise WorkshopError(f"Lượt {LABELS[agent]} dừng hoặc quá thời gian. Có thể tiếp tục từ biên nhận.") from exc
-    if agent == "claude":
-        try:
-            result = json.loads(completed.stdout)
-            message = result.get("result")
-            if completed.returncode == 0 and not result.get("is_error") and isinstance(message, str) and message.strip():
-                return message
-        except (ValueError, AttributeError):
-            pass
-    elif completed.returncode == 0 and output.is_file():
-        return output.read_text(encoding="utf-8-sig")
-    error = completed.stderr.decode("utf-8", errors="replace")
-    error = full_tools.redact({"error": error[-10000:]})["error"].replace(local_env.get("XDP_AGENT_TOKEN", "\x00"), "[đã ẩn]")
-    output.with_suffix(".log").write_text(error, encoding="utf-8")
-    detail = "Kiểm tra trạng thái đăng nhập và nhật ký của dự án."
-    raise WorkshopError(f"{LABELS[agent]} chưa hoàn tất lượt làm việc. {detail}")
 
 
 def gemini_chat(prompt: str, tools: list[dict], invoke, progress, *, model: str = GEMINI_MODEL) -> str:

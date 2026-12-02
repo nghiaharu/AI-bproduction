@@ -2,21 +2,18 @@
 
 from __future__ import annotations
 
-import secrets
 import threading
 from pathlib import Path
 
 import jsonschema
 
 from lib.checkpoint import get_next_stage, read_checkpoint, write_checkpoint
-from lib.paths import REPO_ROOT
-from workshop import agent_backends, agent_mcp, full_catalog, full_tools, planning, project
+from workshop import agent_backends, agent_tools, full_catalog, full_tools, llm, planning, project
 from workshop.project import WorkshopError
 
 SESSION_LOCK = threading.RLock()
-CONTEXTS: dict[str, str] = {}
 TEXT_FORMATS = {".txt", ".md", ".json", ".srt", ".vtt", ".csv"}
-TOOLS = {tool["name"]: tool for tool in agent_mcp.TOOLS}
+TOOLS = {tool["name"]: tool for tool in agent_tools.TOOLS}
 
 
 def transcript_path(directory: Path) -> Path:
@@ -38,14 +35,6 @@ def append(directory: Path, role: str, text: str, agent: str | None = None, mode
             row["model"] = model
         entries.append(row)
         project.write_json(transcript_path(directory), {"messages": entries})
-
-
-def resolve_context(token: str) -> tuple[Path, dict]:
-    with SESSION_LOCK:
-        project_id = CONTEXTS.get(token)
-    if not project_id:
-        raise WorkshopError("Phiên Agent đã hết.", 403)
-    return project.load(project_id)
 
 
 def safe_workspace(directory: Path) -> list[dict]:
@@ -145,26 +134,21 @@ def call_from_agent(directory: Path, state: dict, name: str, args: dict) -> dict
     raise WorkshopError("Công cụ điều phối chưa được đăng ký.", 404)
 
 
-def run_chat(directory: Path, state: dict, user_text: str, port: int, agent: str, dispatch,
+def run_chat(directory: Path, state: dict, user_text: str, agent: str, dispatch,
              *, gemini_model: str | None = None):
-    binary = None
     claude_key = agent_backends.claude_config() if agent == "claude" else {}
-    if agent == "codex":
-        binary = planning.codex_binary()
-        if not binary or not planning.check_codex():
-            raise WorkshopError("Hãy đăng nhập ChatGPT qua Codex rồi kiểm tra lại kết nối.", 503)
-    elif agent == "claude" and not claude_key:
-        binary = agent_backends.claude_binary()
-        if not binary or not agent_backends.claude_signed_in(binary):
-            raise WorkshopError("Hãy lưu API key Anthropic hoặc kết nối phiên Claude Code.", 503)
+    if agent == "claude" and not claude_key:
+        raise WorkshopError("Hãy lưu API key Anthropic rồi kiểm tra lại kết nối.", 503)
+    if agent == "openai" and not llm.openai_config():
+        raise WorkshopError("Hãy lưu API key OpenAI rồi kiểm tra lại kết nối.", 503)
     pipeline = state["pipeline_type"]
     past = "\n".join(f'{row["role"]}: {row["text"][:3500]}' for row in messages(directory)[-10:])
     prompt = f"""You are the OpenMontage production agent in Xưởng Dựng. Work in Vietnamese unless asked otherwise.
 Selected OpenMontage pipeline: {pipeline}. Project mode: {state["mode"]}. Original brief: {state['brief']}
 
-First read AGENT_GUIDE.md and the selected pipeline in pipeline_defs. The openmontage MCP
-server exposes its manifest, all installed tools, guide files and this project workspace.
-Use openmontage.pipeline, then openmontage.catalog for preflight. For every stage you perform,
+First read AGENT_GUIDE.md and the selected pipeline in pipeline_defs with the guide tool. The project
+tools expose the manifest, all installed tools, guide files and this project workspace.
+Use pipeline, then catalog for preflight. For every stage you perform,
 open the exact director guide from the manifest and the review and checkpoint guides as required.
 Before a tool call, inspect its schema with tool_info and read its skill_paths. Use run_tool
 with original tool names and parameters. Inputs and outputs should be paths inside this project.
@@ -188,16 +172,8 @@ Recent messages for context:
 Current user request:
 {user_text}
 """
-    context = secrets.token_urlsafe(40)
     def work(job_id, update):
         append(directory, "user", user_text, agent)
-        with SESSION_LOCK:
-            CONTEXTS[context] = state["id"]
-        scratch = directory / "artifacts" / "openmontage-chat"
-        scratch.mkdir(parents=True, exist_ok=True)
-        output = scratch / f"{job_id}.md"
-        env = {"XDP_AGENT_TOKEN": context, "XDP_AGENT_ENDPOINT": f"http://127.0.0.1:{port}/workshop/bridge",
-               "PYTHONPATH": str(REPO_ROOT)}
 
         def invoke(name, args):
             _, current = project.load(state["id"])
@@ -207,19 +183,15 @@ Current user request:
                 return {"error": str(exc)}
 
         label = agent_backends.LABELS[agent]
-        try:
-            update(0, f"{label} đang mở pipeline {pipeline}")
-            if agent == "gemini":
-                result = agent_backends.gemini_chat(prompt, agent_mcp.TOOLS, invoke, lambda message: update(0, message),
-                                                    model=agent_backends.select_gemini_model(gemini_model))
-            elif claude_key:
-                result = agent_backends.claude_messages_chat(claude_key, prompt, agent_mcp.TOOLS,
-                                                            invoke, lambda message: update(0, message))
-            else:
-                result = agent_backends.cli_chat(agent, binary, directory, prompt, env, output)
-            append(directory, "assistant", result[:60_000], agent, gemini_model)
-            return f"{label} đã phản hồi"
-        finally:
-            with SESSION_LOCK:
-                CONTEXTS.pop(context, None)
+        progress = lambda message: update(0, message)  # noqa: E731
+        update(0, f"{label} đang mở pipeline {pipeline}")
+        if agent == "gemini":
+            result = agent_backends.gemini_chat(prompt, agent_tools.TOOLS, invoke, progress,
+                                                model=agent_backends.select_gemini_model(gemini_model))
+        elif agent == "claude":
+            result = agent_backends.claude_messages_chat(claude_key, prompt, agent_tools.TOOLS, invoke, progress)
+        else:
+            result = llm.openai_chat(prompt, agent_tools.TOOLS, invoke, progress)
+        append(directory, "assistant", result[:60_000], agent, gemini_model)
+        return f"{label} đã phản hồi"
     return work
