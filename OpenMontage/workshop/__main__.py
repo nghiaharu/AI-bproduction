@@ -38,6 +38,22 @@ def configure_runtime() -> None:
         os.environ.setdefault("NPM_CONFIG_CACHE", str(runtime / "npm-cache"))
 
 
+def app_browser() -> str | None:
+    """Chrome/Edge path handed to Remotion on Windows (full_tools uses it for video_compose).
+
+    On Linux this returns None and Remotion uses its own headless browser, as before.
+    """
+    if os.name != "nt":
+        return None
+    from pathlib import Path
+    candidates = []
+    for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        if root := os.environ.get(env):
+            candidates.append(Path(root) / "Google" / "Chrome" / "Application" / "chrome.exe")
+            candidates.append(Path(root) / "Microsoft" / "Edge" / "Application" / "msedge.exe")
+    return shutil.which("chrome") or shutil.which("msedge") or next((str(p) for p in candidates if p.is_file()), None)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="workshop")
     parser.add_argument("command", nargs="?", choices=["serve"], default="serve")
