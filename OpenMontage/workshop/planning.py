@@ -122,7 +122,10 @@ The risk field names the most likely visual failure, avoid states constraints, a
 Review and fix each entry for continuity, feasible seconds, and a non-contradictory prompt.
 For the post-production edit, set transition to cut with transitionSeconds 0 by default.
 For a motivated dissolve or a pause through black, use dissolve or black with a short overlap
-in transitionSeconds. The setting applies at the start of the shot, after the preceding shot.
+in transitionSeconds. Other overlapping kinds are available when the brief's pace and platform call
+for them: white (flash), slideleft, slideright, slideup, slidedown, wipeleft, wiperight, zoom,
+circleopen, circleclose, radial, blur and pixel. Use them sparingly, keep one family per film, and
+give fast kinds a short overlap. The setting applies at the start of the shot, after the preceding shot.
 The first shot must be a cut. Keep the final length close to target after subtracting overlaps,
 and leave the full spoken words and deliberate silence outside transition overlaps.
 In sound, identify where isolated imported speech, an effect cue, or a music bed would help.

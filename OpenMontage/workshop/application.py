@@ -72,7 +72,7 @@ class ShotAction(Input):
     take: str | None = None
     start: float | None = None
     end: float | None = None
-    transition: Literal["cut", "dissolve", "black"] | None = None
+    transition: Literal[tuple(sorted(project.TRANSITIONS))] | None = None
     seconds: float = Field(default=.5, ge=0, le=3)
     volume: int = Field(default=100, ge=0, le=100)
 

@@ -22,7 +22,7 @@ Phần dưới đây mô tả cách dùng giao diện. Chỗ nào nhắc tới C
 
 **Ngọn Đèn Bên Sông Hoài** có sẵn 35 góc quay, 5 cảnh, kho ảnh tham chiếu, phụ đề và hai bản phim 3:44 / 4:11. Bấm một góc trong **Dòng thời gian** để xem clip, ảnh neo và tiêu chí kiểm. Chọn **Các take** để đổi clip đang dùng. Dấu ba chấm cạnh **Sửa góc** mở thao tác cắt đoạn, tách một take thành hai góc, đổi thứ tự và bỏ góc khỏi bản dựng.
 
-**Chuyển vào góc** cho phép chọn cắt thẳng, hòa tan hoặc qua màn đen. Hai kiểu chồng hình rút ngắn tổng thời lượng đúng số khung hình chồng và chuyển tiếng gốc cùng lúc. Kiểm tra tại **Bản xuất** sau khi dựng thử.
+**Chuyển vào góc** cho phép chọn cắt thẳng, hòa tan, qua màn đen, lóe trắng, trượt bốn hướng, quét trái phải, zoom vào, mở tròn, khép tròn, quét kim đồng hồ, nhòe ngang hoặc vỡ điểm ảnh. Mọi kiểu ngoài cắt thẳng đều chồng hình, rút ngắn tổng thời lượng đúng số khung hình chồng và chuyển tiếng gốc cùng lúc. Kiểm tra tại **Bản xuất** sau khi dựng thử.
 
 Trong **Âm thanh**, nghe hoặc tải các tệp đã nhập. Chọn **Đặt vào phim** để thêm lớp nhạc, thoại hoặc tiếng động với mốc vào, mức tiếng, fade và lặp. **Thiết lập phối** có tùy chọn hạ nhạc khi lớp thoại phát và chuẩn hóa về −16 LUFS. Trong menu từng góc, **Mức tiếng gốc** chỉnh riêng take và **Tách tiếng take** đưa WAV vào thư viện. Dự án Ariyana kèm nguồn tiếng gõ và lời thoại để nghe thử hoặc đặt vào phim khi cần.
 

@@ -13,7 +13,15 @@ from lib.checkpoint import init_project
 from lib.paths import PROJECTS_DIR
 
 FPS = 24
-TRANSITIONS = {"cut", "dissolve", "black"}
+# Workshop transition kind -> FFmpeg xfade name. "cut" joins shots with no overlap and no filter.
+XFADE = {
+    "dissolve": "fade", "black": "fadeblack", "white": "fadewhite",
+    "slideleft": "slideleft", "slideright": "slideright", "slideup": "slideup", "slidedown": "slidedown",
+    "wipeleft": "wipeleft", "wiperight": "wiperight", "zoom": "zoomin",
+    "circleopen": "circleopen", "circleclose": "circleclose", "radial": "radial",
+    "blur": "hblur", "pixel": "pixelize",
+}
+TRANSITIONS = {"cut", *XFADE}
 DEFAULT_PIPELINE = "cinematic"
 
 

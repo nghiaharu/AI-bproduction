@@ -15,7 +15,7 @@ from PIL import Image, ImageOps
 
 from tools.audio.audio_mixer import AudioMixer
 from tools.video.video_stitch import VideoStitch
-from workshop.project import FPS, WorkshopError, audio_mix, local, make_id, now, selected_take, timeline
+from workshop.project import FPS, XFADE, WorkshopError, audio_mix, local, make_id, now, selected_take, timeline
 
 SAMPLE_RATE = 48_000
 SAMPLES_PER_FRAME = SAMPLE_RATE // FPS
@@ -193,7 +193,7 @@ def assemble_transitions(scratch: Path, pictures: list[Path], sounds: list[Path]
         left_picture, left_sound = f"[{previous_picture}][v{i}]", f"[{previous_sound}][a{i}]"
         previous_picture, previous_sound = f"vp{i}", f"ap{i}"
         if entry["overlap"]:
-            effect = "fadeblack" if entry["transition"] == "black" else "fade"
+            effect = XFADE[entry["transition"]]
             graph.append(
                 f"{left_picture}xfade=transition={effect}:duration={entry['overlap'] / FPS:.9f}:"
                 f"offset={entry['start'] / FPS:.9f},format=yuv420p,settb=1/{FPS},setpts=N[{previous_picture}]"

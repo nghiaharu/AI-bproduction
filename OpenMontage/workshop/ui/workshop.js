@@ -56,7 +56,13 @@ const textFields = {
   camera:"Máy quay", sound:"Âm thanh", dialogue:"Lời thoại nguyên văn", continuity:"Chi tiết cần giữ nhất quán",
   avoid:"Ràng buộc hình ảnh", risk:"Lỗi dễ xảy ra", check:"Tiêu chí duyệt",
 };
-const transitions = {cut:"Cắt thẳng", dissolve:"Hòa tan", black:"Qua màn đen"};
+const transitions = {
+  cut:"Cắt thẳng", dissolve:"Hòa tan", black:"Qua màn đen", white:"Lóe trắng",
+  slideleft:"Trượt sang trái", slideright:"Trượt sang phải", slideup:"Trượt lên", slidedown:"Trượt xuống",
+  wipeleft:"Quét sang trái", wiperight:"Quét sang phải", zoom:"Zoom vào",
+  circleopen:"Mở tròn", circleclose:"Khép tròn", radial:"Quét kim đồng hồ",
+  blur:"Nhòe ngang", pixel:"Vỡ điểm ảnh",
+};
 const trackRoles = {speech:"Lời thoại / lời dẫn", music:"Nhạc nền", sfx:"Hiệu ứng / tiếng động"};
 const subtitleLanguages = {vi:"Tiếng Việt", en:"Tiếng Anh", ja:"Tiếng Nhật"};
 const gainDefaults = {speech:100, music:18, sfx:65};
@@ -724,7 +730,7 @@ function transitionDialog() {
       ${input("Thời lượng chồng hình (giây)","seconds",existing.seconds ? Number(existing.seconds.toFixed(3)) : .5,
         "min=.125 max=3 step=.001 required","number")}
     </div>
-    <p class="hint">Hòa tan và qua màn đen chồng phần cuối của góc trước với phần đầu của góc này. Tiếng gốc chuyển mượt cùng mốc hình.</p>`,
+    <p class="hint">Mọi kiểu ngoài cắt thẳng chồng phần cuối của góc trước với phần đầu của góc này. Tiếng gốc chuyển mượt cùng mốc hình.</p>`,
     `${cancelButton()}${submitButton("Lưu chuyển cảnh")}`,"transition");
   const kind = selector("[name=transition]",modal);
   const seconds = selector("[name=seconds]",modal);
