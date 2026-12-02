@@ -259,6 +259,7 @@ python -m uvicorn may_chu:app --host 127.0.0.1 --port 8000
 | `STUDIO_NAME` | Không | Tên studio trong nội dung; mặc định "B PRODUCTIONS" (in hoa như logo) |
 | `DATA_DIR` | Không | Thư mục dữ liệu SQLite và ảnh; mặc định `du-lieu/` |
 | `APPROVER_PASSWORD` | Không | Mã duyệt riêng cho người phụ trách. Đặt thì Duyệt / Yêu cầu sửa / Từ chối ở cổng duyệt 01 phải nhập đúng mã này; để trống thì ai đăng nhập trang nhân viên cũng quyết định được |
+| `XUONG_URL`, `XUONG_TOKEN` | Không | Nối với Xưởng Dựng Phim: địa chỉ Xưởng (ví dụ `https://xuong.example.com`) và khoá trùng `XDP_INTAKE_TOKEN` bên Xưởng. Đặt đủ hai biến thì hồ sơ đã duyệt ở cổng 01 có nút **Gửi sang Xưởng**: gửi đúng gói ZIP giai đoạn 01, Xưởng mở dự án `bp-<mã hồ sơ>-v<phiên bản>` với brief 17 mục và ảnh khách gửi |
 | `COOKIE_SECURE`, `TRUST_PROXY` | Khi chạy HTTPS sau proxy khác Vercel/Render | Trên Vercel/Render tự bật (máy chủ nhận ra biến `VERCEL`, `RENDER`), không cần đặt |
 
 Máy chủ từ chối khởi động trên Vercel hoặc Render nếu thiếu `DATABASE_URL` PostgreSQL, vì ổ đĩa ở đó không giữ dữ liệu.

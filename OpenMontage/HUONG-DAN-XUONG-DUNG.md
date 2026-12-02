@@ -12,6 +12,7 @@
 | `XDP_HOST`, `XDP_PORT` | Địa chỉ lắng nghe, mặc định `127.0.0.1:8767` |
 | `XDP_COOKIE_SECURE` | Đặt `1` khi chạy qua HTTPS |
 | `XDP_ALLOWED_HOSTS` | Tên miền công khai (cách nhau dấu phẩy) khi chạy sau reverse proxy HTTPS, ví dụ Caddy |
+| `XDP_INTAKE_TOKEN` | Khoá nhận hồ sơ từ web B Productions (nút "Gửi sang Xưởng"). Để trống thì `/workshop/intake` không mở. Phải trùng `XUONG_TOKEN` bên web |
 
 Trên máy ảo Google Cloud, giữ `XDP_HOST=127.0.0.1` và mở bằng đường hầm SSH: `ssh -L 8767:localhost:8767 <user>@<ip>`, rồi vào `http://localhost:8767/workshop`.
 
