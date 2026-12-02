@@ -287,6 +287,7 @@ def register(app, add_upload):
                 done = full_tools.run(directory, rid, confirmed=True, recover=recover)
                 if done["status"] != "done":
                     raise WorkshopError(done.get("error") or done.get("result", {}).get("error") or "Công cụ kết thúc với lỗi.")
+                jobs.adopt_renders(directory, pid, done)
                 return f"{saved['name']} đã hoàn tất"
 
             job = jobs.begin(directory, state, "openmontage-tool", 1, f"Đang chạy {saved['name']}", work)

@@ -246,6 +246,59 @@ def export_work(directory: Path, state: dict, shots: list[dict], label: str):
     return work
 
 
+FILM_FORMATS = {".mp4", ".mov", ".webm"}
+BROWSER_CODECS = {"h264", "vp8", "vp9", "av1"}
+
+
+def adopt_renders(directory: Path, project_id: str, run: dict) -> list[dict]:
+    """List the films a finished tool run left in renders/ under Bản xuất, so they play in the full-film viewer.
+
+    A film rendered again to the same path updates its entry. Returns each film's measured size and whether
+    it is in the project's frame.
+    """
+    films = []
+    for relative in run.get("files", []):
+        if not relative.startswith("renders/") or Path(relative).suffix.lower() not in FILM_FORMATS:
+            continue
+        _, current = project.load(project_id)
+        known = next((item["id"] for item in current["exports"] if item["path"] == relative), None)
+        export_id = known or project.make_id()
+        poster = f"assets/images/export-{export_id}.jpg"
+        try:
+            source = project.local(directory, relative)
+            data = media.probe(source)
+            if data["codec"] not in BROWSER_CODECS or not data["width"] or not data["height"]:
+                continue
+            still = project.local(directory, poster)
+            still.parent.mkdir(parents=True, exist_ok=True)
+            media.make_poster(source, still, data["seconds"], width=1000)
+        except WorkshopError:
+            continue
+        with LOCK:
+            _, current = project.load(project_id)
+            width, height = media.dimensions(current["aspect"])
+            fits = abs(data["width"] / data["height"] - width / height) < .02
+            label = f"Agent · {Path(relative).stem}"[:120]
+            if not fits:
+                label += f" · lệch khung {data['width']}×{data['height']}"
+            entry = {
+                "id": export_id, "label": label, "path": relative, "poster": poster,
+                "seconds": data["seconds"], "frames": data["frames"], "width": data["width"], "height": data["height"],
+                "subtitle": None, "srt": None, "subtitleLanguage": None, "created": project.now(),
+                "baseRevision": current["revision"], "source": "agent", "run": run["id"],
+            }
+            listed = next((item for item in current["exports"] if item["path"] == relative), None)
+            if listed:
+                listed.clear()
+                listed.update(entry)
+            else:
+                current["exports"].append(entry)
+            project.save(directory, current)
+        films.append({"path": relative, "label": label, "width": data["width"], "height": data["height"],
+                      "seconds": data["seconds"], "matchesProjectFrame": fits})
+    return films
+
+
 def caption_work(directory: Path, state: dict, source: dict, language: str):
     from workshop import captions
 

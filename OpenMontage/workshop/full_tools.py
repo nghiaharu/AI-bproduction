@@ -30,6 +30,9 @@ INPUT_KEYS = {"path", "paths", "clips", "source", "audio", "video", "image", "as
               "first_frame", "last_frame", "media", "workspace", "composition_path"}
 PROJECT_PREFIXES = ("assets/", "artifacts/", "renders/", "inputs/", "snapshots/", "workspace/")
 NETWORK_RUNTIMES = {"api", "hybrid"}
+# Project aspect -> the size and media profile the production agent renders at.
+FRAMES = {"9:16": (1080, 1920, "tiktok"), "16:9": (1920, 1080, "youtube_landscape")}
+FRAME_KEYS = ("aspect", "aspect_ratio")
 RECORD_LOCK = threading.RLock()
 PREFLIGHT_LOCK = threading.Lock()
 _PREFLIGHT = (0.0, None)
@@ -159,6 +162,28 @@ def describe(tool) -> dict:
     return data
 
 
+def frame_fields(schema: dict, aspect: str) -> list[str]:
+    """Inputs of a tool that choose the frame and accept the project's aspect."""
+    properties = schema.get("properties", {})
+    return [key for key in FRAME_KEYS if aspect in (properties.get(key) or {}).get("enum", [])]
+
+
+def apply_project_frame(name: str, schema: dict, values: dict, aspect: str) -> None:
+    """Use the project's frame where a call names none. An explicit aspect, profile or compose_target is kept.
+
+    video_compose defaults to landscape 1920x1080, which letterboxes a vertical project, so a vertical project
+    gets the same size turned upright.
+    """
+    for key in frame_fields(schema, aspect):
+        values.setdefault(key, aspect)
+    decisions = values.get("edit_decisions")
+    if (name == "video_compose" and aspect == "9:16" and isinstance(decisions, dict)
+            and not values.get("profile") and not values.get("output_profile")):
+        width, height, _ = FRAMES[aspect]
+        metadata = decisions.get("metadata") if isinstance(decisions.get("metadata"), dict) else {}
+        decisions["metadata"] = {"compose_target": {"width": width, "height": height, "fit": "pad"}, **metadata}
+
+
 def worker(request: dict) -> dict:
     from tools.provider_pricing import PriceQuoteRequired
     from tools.tool_registry import registry
@@ -202,6 +227,8 @@ def worker(request: dict) -> dict:
         mapped.setdefault("project_dir", str(directory))
     if tool.name == "video_compose" and (browser := app_browser()):
         mapped.setdefault("remotion_browser_executable", browser)
+    if (saved := directory / "workshop.json").is_file():
+        apply_project_frame(tool.name, tool.input_schema, mapped, project.read_json(saved)["aspect"])
     if action == "prepare":
         try:
             price = tool.estimate_cost(mapped)
