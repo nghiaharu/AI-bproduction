@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 
 from tools.audio.audio_mixer import AudioMixer
 from tools.video.video_stitch import VideoStitch
+from workshop import brand
 from workshop.project import FPS, XFADE, WorkshopError, audio_mix, local, make_id, now, selected_take, timeline
 
 SAMPLE_RATE = 48_000
@@ -270,8 +271,12 @@ def mix_sound(directory: Path, state: dict, native: Path, scratch: Path, frames:
 
 
 def render_timeline(directory: Path, state: dict, shots: list[dict], output: Path, progress,
-                    *, subtitle: dict | None = None, poster: Path | None = None) -> dict:
+                    *, subtitle: dict | None = None, poster: Path | None = None, branding="auto") -> dict:
+    """Render the timeline. With a logo in the library the customer's logo is composited (corner mark and/or end card,
+    see brand.plan_export); pass branding=None for a clean picture."""
     require_media()
+    if branding == "auto":
+        branding = brand.plan_export(state)
     timing = timeline(shots)
     if timing["issues"]:
         raise WorkshopError(timing["issues"][0])
@@ -296,6 +301,18 @@ def render_timeline(directory: Path, state: dict, shots: list[dict], output: Pat
             stitched, native = assemble_transitions(scratch, pictures, sounds, timing)
         else:
             stitched, native = assemble_cuts(directory, scratch, pictures, sounds)
+        total = frames
+        if branding:
+            progress(len(shots), "Ghép logo thương hiệu vào phim")
+            stitched, total = brand.composite(ffmpeg, scratch, stitched, frames, FPS, dimensions(state["aspect"]),
+                                              local(directory, branding["logo"]["path"]), branding)
+            if total > frames:      # end card: extend the source sound with silence so the music layer plays on under the logo
+                padded = scratch / "native-padded.wav"
+                ffmpeg("-i", str(native), "-af", f"apad,atrim=end_sample={total * SAMPLES_PER_FRAME},asetpts=N/SR/TB",
+                       "-c:a", "pcm_s24le", str(padded))
+                native = padded
+        ending = ["-af", f"afade=t=out:st={max(0.0, total / FPS - 0.6):.6f}:d=0.6"] if total > frames else []
+        frames = total
         sound = mix_sound(directory, state, native, scratch, frames)
         inputs = ["-i", str(stitched), "-i", str(sound)]
         sub_mux = []
@@ -305,7 +322,7 @@ def render_timeline(directory: Path, state: dict, shots: list[dict], output: Pat
             sub_mux = ["-map", "2:s", "-c:s", "mov_text", "-metadata:s:s:0", f"language={tag}"]
         temp_final = scratch / "checked.mp4"
         ffmpeg(*inputs, "-map", "0:v:0", "-map", "1:a:0", *sub_mux,
-               "-t", f"{frames / FPS:.6f}", "-c:v", "copy", "-c:a", "aac", "-ar", str(SAMPLE_RATE),
+               "-t", f"{frames / FPS:.6f}", "-c:v", "copy", *ending, "-c:a", "aac", "-ar", str(SAMPLE_RATE),
                "-b:a", "256k", "-movflags", "+faststart", str(temp_final))
         data = probe(temp_final)
         if (data["frames"] != frames or (data["width"], data["height"]) != dimensions(state["aspect"])
@@ -323,10 +340,16 @@ def export_cut(directory: Path, state: dict, shots: list[dict], label: str, prog
     final_rel = f"renders/Phim-{output_id}.mp4"
     poster_rel = f"assets/images/export-{output_id}.jpg"
     subtitle = next((f for f in reversed(state["library"]) if f["role"] == "subtitle"), None)
+    branding = brand.plan_export(state)
     data = render_timeline(directory, state, shots, local(directory, final_rel), progress,
-                           subtitle=subtitle, poster=local(directory, poster_rel))
+                           subtitle=subtitle, poster=local(directory, poster_rel), branding=branding)
+    wanted = brand.settings(state)
+    if branding:
+        applied = {"logo": branding["logo"]["id"], "watermark": branding["watermark"], "endCard": branding["endCard"]}
+    else:       # a customer film that should carry a logo but has no logo file yet is flagged in the export list
+        applied = {"missing": True} if state.get("brand") and (wanted["watermark"] or wanted["endCard"]) else None
     return {
-        "id": output_id, "label": label, "path": final_rel, "poster": poster_rel,
+        "id": output_id, "label": label, "path": final_rel, "poster": poster_rel, "branding": applied,
         "seconds": data["seconds"], "frames": data["frames"], "subtitle": subtitle.get("preview") if subtitle else None,
         "srt": subtitle.get("path") if subtitle else None, "created": now(), "baseRevision": state["revision"],
         "subtitleLanguage": subtitle.get("language", "vi") if subtitle else None,

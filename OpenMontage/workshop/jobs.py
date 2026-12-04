@@ -8,7 +8,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from workshop import media, planning, project, vertex
+from workshop import brand, media, planning, project, vertex
 from workshop.project import WorkshopError
 
 LOCK = threading.RLock()
@@ -162,6 +162,8 @@ def cloud_work(directory: Path, state: dict, shots: list[dict], kind: str, setti
 
             def resolve(image_id: str | None) -> Path | None:
                 asset = project.image_ref(state, image_id)
+                if asset and asset.get("role") == brand.ROLE:    # the logo is composited at export, never given to the model
+                    return None
                 return project.local(directory, asset["path"]) if asset else None
 
             first, last = resolve(shot["first"]), resolve(shot["last"])
@@ -171,7 +173,8 @@ def cloud_work(directory: Path, state: dict, shots: list[dict], kind: str, setti
             try:
                 if kind == "frame":
                     direction = f"Create exactly one cinematic opening frame, {state['aspect']}, with no labels or margins."
-                    prompt = "\n".join([direction, state["bible"], shot["picture"], shot["opening"], shot["continuity"], shot["avoid"]])
+                    prompt = "\n".join([direction, state["bible"], shot["picture"], shot["opening"], shot["continuity"],
+                                        shot["avoid"], *filter(None, [brand.frame_rules(state)])])
                     data = client.frame(prompt, state["aspect"], photos)
                     save_raw(raw_file(directory, run), data)
                     record(directory, state["id"], run_id, state="downloaded")

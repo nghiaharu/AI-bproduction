@@ -18,6 +18,48 @@ Trên máy ảo Google Cloud, giữ `XDP_HOST=127.0.0.1` và mở bằng đườ
 
 Phần dưới đây mô tả cách dùng giao diện. Chỗ nào nhắc tới Codex thì nay là model AI đã chọn trong cài đặt.
 
+Giao diện Xưởng dùng chung nhận diện với web B PRODUCTIONS: logo, phông chữ Inter, màu giấy trắng, đá ấm và mực than. Logo, phông chữ và biểu tượng trang nằm trong `workshop/ui/brand/`. Trang đăng nhập nhúng sẵn logo và phông chữ trong chính trang đó, nên khi đặt `XDP_PASSWORD` vẫn không có tệp nào đọc được trước khi đăng nhập.
+
+## Phim của khách: thương hiệu, chất lượng sản phẩm, logo và nhạc
+
+Hồ sơ gửi từ web B Productions mang theo câu trả lời của khách về thương hiệu: sản phẩm, từng điểm mạnh, điều chứng minh chất lượng, vị trí logo, tên thương hiệu, slogan, màu và nhạc. Khi mở dự án, hộp **Thương hiệu, chất lượng sản phẩm và nhạc** dưới dòng thời gian liệt kê các ý này và cho biết dự án đã có logo, đã có nhạc hay chưa.
+
+- **Storyboard**. Model AI nhận các ý trên cùng quy tắc cho phim quảng cáo: sản phẩm xuất hiện sớm và rõ, mỗi điểm mạnh một góc quay cho thấy được bằng hình, kết bằng lời kêu gọi hành động, và không tự thêm chứng nhận, số liệu hay đánh giá mà khách không nêu. Ảnh sản phẩm của khách là ảnh tham chiếu để sản phẩm trong phim giống thật.
+- **Logo**. AI không vẽ logo và chữ. Tệp logo của khách giữ nguyên nền trong suốt và được ghép vào phim ở bước **Xuất phim**: ở góc màn hình suốt phim, ở màn hình kết kèm slogan, hoặc cả hai. Web đã đánh dấu sẵn tệp logo khách gửi; với dự án khác, chọn **Nhập tệp → Logo thương hiệu**. Hộp **Xuất phim** chọn sẵn theo ý khách và cho đổi vị trí, góc đặt logo. Màn hình kết dài 2 giây với phim tới 20 giây, 2,5 giây với phim tới 60 giây và 3 giây với phim dài hơn; storyboard chừa sẵn khoảng này để tổng thời lượng đúng yêu cầu của khách. Dự án chưa có tệp logo hiện cảnh báo ở đầu trang, và bản xuất khi đó ghi **Thiếu logo**.
+- **Nhạc**. Storyboard viết một **định hướng nhạc nền** (không khí, nhịp, nhạc cụ, chỗ lên xuống) theo lựa chọn của khách, xem ở mục **Âm thanh**. Các clip AI được yêu cầu không tự chèn nhạc, để một bản nhạc chạy liền suốt phim thay vì đứt ở từng chỗ cắt. Nhập bản nhạc với vai trò **Nhạc nền**: lớp nhạc tự lặp, hạ khi lớp thoại phát, chạy tiếp dưới màn hình kết và nhỏ dần trong 1,5 giây cuối. Nếu khách chọn không dùng nhạc, phim chỉ có tiếng hiện trường và lời thoại.
+- **Phụ đề tự động** dựng từ dòng thời gian cũng ghép logo như bản xuất thường.
+
+Hồ sơ lập trước khi web có các câu hỏi này vẫn mở được: Xưởng lấy tên dự án làm sản phẩm, và khi có tệp logo thì mặc định thêm màn hình kết (phim cho feed mạng xã hội thêm cả logo ở góc màn hình).
+
+## Phim của khách: đề bài sản xuất, đối chiếu yêu cầu và nơi đăng
+
+Khi hồ sơ từ web vào Xưởng, dự án mở sẵn một **đề bài sản xuất** thay cho bản brief ngắn. Xưởng dựng đề bài từ câu trả lời đã xác nhận của khách, gồm tám phần và một phụ lục:
+
+1. **Phim cần đạt**: loại video, ngành, thành phẩm (khung hình, thời lượng, bao nhiêu giây cảnh quay và bao nhiêu giây màn hình kết), mục đích, người xem, nơi đăng.
+2. **Nội dung phải có trong phim**: mỗi ý của khách là một mục có mã R1, R2…: phần mở đầu, sản phẩm hoặc chủ đề, từng điểm mạnh, nội dung riêng của loại video (nội dung cần nói, vị trí tuyển, chủ đề đào tạo, sự kiện), điều người xem cần nhớ, điều chứng minh chất lượng, lời kêu gọi hành động, thông tin ghi trên hình.
+3. **Mạch phim gợi ý**: số góc quay và độ dài mỗi góc theo model đang chọn; các mốc giây cho mở đầu, nội dung chính, chứng minh và kết, mỗi mốc ghi mã yêu cầu đặt ở đó.
+4. **Nguyên tắc theo nơi đăng** (xem bên dưới).
+5. **Hình ảnh và thương hiệu**: tư liệu khách gửi, tên thương hiệu, màu, logo đã có hay chưa và ghép ở đâu.
+6. **Âm thanh**: ngôn ngữ, giọng đọc, nhạc khách chọn.
+7. **Khách chưa nêu**: những điều khách để trống, để người làm không tự thêm.
+8. **Tiêu chí duyệt** storyboard và phim.
+
+Phụ lục chép nguyên các mục câu trả lời đã xác nhận trong hồ sơ.
+
+Đề bài hiện trong hộp **Lập storyboard với AI** và sửa được trước khi lập. Danh sách yêu cầu, quỹ thời gian và mạch phim trong prompt gửi model được tính lại từ cài đặt hiện tại của dự án mỗi lần lập, nên đổi thời lượng hay model thì storyboard theo số mới.
+
+- **Storyboard phải trả lời từng yêu cầu.** Prompt đi theo thứ tự: quỹ thời gian, mạch phim, danh sách yêu cầu, chuẩn chi tiết của mỗi góc quay (cỡ cảnh, ống kính, góc máy, ánh sáng, hậu cảnh, chuyển động theo từng giây, khung hình kết, tiêu chí duyệt), bảng đối chiếu, chữ ghép và gợi ý khi đăng, rồi tự kiểm. Với phim của khách, góc quay nào viết phần bố cục hoặc chuyển động dưới 30 ký tự thì storyboard bị từ chối và cần lập lại.
+- **Hộp Yêu cầu của khách trong phim** dưới dòng thời gian cho biết mỗi mục nằm ở góc quay nào; bấm mã góc để mở góc đó. Mục storyboard chưa thể hiện được đánh dấu đỏ, và dòng **Storyboard chờ duyệt** nhắc các mã còn thiếu. Xưởng không khóa nút duyệt: người duyệt quyết định sửa góc, lập lại hay chấp nhận. Bảng chi tiết của mỗi góc có mục **Yêu cầu của khách ở góc này**, và prompt tạo clip của góc đó ghi rõ góc phải cho thấy điều gì. Góc đầu và góc cuối có thêm yêu cầu riêng: góc đầu vào thẳng chủ thể, góc cuối dừng ở khung hình gọn để nối sang màn hình kết.
+- **Nguyên tắc theo nơi đăng.** Xưởng xếp phim vào một trong ba nhóm theo nơi khách đăng, khung hình và thời lượng:
+  - *Video ngắn trên feed* (TikTok, Reels, Shorts, Zalo, Facebook, Instagram; phim dọc hoặc dài tới 90 giây): khung hình đầu là hook, thấy sản phẩm hoặc vấn đề của người xem trong 1 đến 3 giây; cứ 2 đến 3 giây có hình mới hoặc thông tin mới; dồn về một điểm rơi gần cuối; có một điều đáng lưu hoặc gửi cho bạn bè; không xin like, follow; hình gốc. Phim không có màn hình kết thì góc cuối có thể khớp góc đầu để lượt xem lại chạy liền.
+  - *Video người xem chủ động mở* (YouTube, video ngang dài): thấy kết quả hoặc hình ảnh chính trong 15 giây đầu (phim ngắn thì sớm hơn), không mở bằng đoạn giới thiệu logo, tiêu đề và thumbnail đúng với nội dung, cứ 20 đến 30 giây có một lý do mới để xem tiếp.
+  - *Phim xem có chủ đích* (website, sự kiện, gửi khách, nội bộ): ưu tiên rõ ràng, mỗi cảnh một ý.
+- **Hộp Chữ ghép và gợi ý khi đăng** (dưới dòng thời gian và ở mục **Bản xuất**): storyboard viết sẵn từng dòng chữ cần ghép kèm số góc quay (chứng nhận, số liệu, lời kêu gọi, thông tin liên hệ, đúng nguyên văn của khách), caption hoặc tiêu đề, từ khóa, hashtag, ảnh bìa hoặc thumbnail. Nút **Sao chép** chép cả phần này. Xưởng chỉ tự ghép logo và slogan; các dòng chữ khác do người dựng thêm sau khi xuất. Phần **Nhắc khi đăng** ghi các việc cần kiểm: bật nhãn nội dung do AI tạo, không dùng hashtag chung chung, xem biểu đồ giữ chân sau khi đăng.
+
+Các nguyên tắc theo nơi đăng lấy từ tài liệu cơ chế xếp hạng video (TikTok, YouTube, YouTube Shorts) của B Productions ngày 03/12/2026 và nằm trong `workshop/brand.py` (`platform_rules`, `platform_notes`, `posting_reminders`). Khi nền tảng đổi cách xếp hạng thì sửa ở đó.
+
+Dự án của khách lập trước bản này vẫn mở và xuất như cũ; hộp đối chiếu và phần gợi ý khi đăng có nội dung sau khi lập lại storyboard.
+
 ## Xem và chỉnh phim Ariyana
 
 **Ngọn Đèn Bên Sông Hoài** có sẵn 35 góc quay, 5 cảnh, kho ảnh tham chiếu, phụ đề và hai bản phim 3:44 / 4:11. Bấm một góc trong **Dòng thời gian** để xem clip, ảnh neo và tiêu chí kiểm. Chọn **Các take** để đổi clip đang dùng. Dấu ba chấm cạnh **Sửa góc** mở thao tác cắt đoạn, tách một take thành hai góc, đổi thứ tự và bỏ góc khỏi bản dựng.
@@ -72,6 +114,6 @@ Ba Agent dùng cùng công cụ dự án. **Công cụ** có `workshop_vertex_vi
 
 Ứng dụng dựa trên [OpenMontage](https://github.com/calesthio/OpenMontage). Backlot đọc `scene_plan.json`, `asset_manifest.json` và `edit_decisions.json`. Bộ dựng dùng `VideoStitch` và `AudioMixer` của OpenMontage cùng FFmpeg. Codex dùng hướng dẫn Cinematic Edit Director và Sound Design khi lập storyboard. Mã nguồn của phần giao diện, kết nối và trình khởi động nằm trong `workshop/`. Xem [giấy phép AGPL-3.0](LICENSE) cùng giấy phép Python và FFmpeg dưới `.runtime/`.
 
-Chạy từ mã nguồn với Python 3.11 trở lên, FFmpeg và FFprobe trong `PATH`. Cài `pip install -r workshop/requirements.txt`, sau đó chạy `python -m workshop serve --port 8767` và mở `http://127.0.0.1:8767/workshop`. Với Node.js và npm, cài Remotion từ lockfile bằng `npm ci --prefix remotion-composer` và cài HyperFrames bằng `npm install --no-save hyperframes@0.10.4` trong thư mục gốc. Các gói FFmpeg đi kèm là [FFmpeg 9.1 Essentials cho Windows](https://www.gyan.dev/ffmpeg/builds/), với [mã nguồn FFmpeg](https://github.com/FFmpeg/FFmpeg).
+Chạy từ mã nguồn với Python 3.11 trở lên, FFmpeg và FFprobe trong `PATH`. Kiểm thử phần thương hiệu, logo, nhạc, đề bài sản xuất và nguyên tắc theo nơi đăng bằng `python -m pytest tests/workshop -q`. Cài `pip install -r workshop/requirements.txt`, sau đó chạy `python -m workshop serve --port 8767` và mở `http://127.0.0.1:8767/workshop`. Với Node.js và npm, cài Remotion từ lockfile bằng `npm ci --prefix remotion-composer` và cài HyperFrames bằng `npm install --no-save hyperframes@0.10.4` trong thư mục gốc. Các gói FFmpeg đi kèm là [FFmpeg 9.1 Essentials cho Windows](https://www.gyan.dev/ffmpeg/builds/), với [mã nguồn FFmpeg](https://github.com/FFmpeg/FFmpeg).
 
 Xưởng cần **FFmpeg 7 trở lên** (viết và kiểm với 9.1): bước ghép chuyển cảnh dùng tuỳ chọn `-/filter_complex`, FFmpeg 6 của Ubuntu 24.04 báo `Unrecognized option '/filter_complex'`. Trên máy chủ Linux, đặt `ffmpeg` và `ffprobe` bản 9.1 (bản tĩnh `linux64-gpl` của [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases)) vào `.runtime/ffmpeg-9.1-essentials_build/bin/`; Xưởng ưu tiên thư mục này trước FFmpeg của hệ thống.

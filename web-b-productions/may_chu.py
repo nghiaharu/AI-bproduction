@@ -126,6 +126,10 @@ TEN_COOKIE = "__Host-nv" if COOKIE_AN_TOAN else "nv"
 
 GIO_VN = timezone(timedelta(hours=7))
 ANH_TOI_DA = 3
+# Logo của khách gửi ở ô riêng (câu có "anh_vai_tro": "logo"), không tính vào ANH_TOI_DA: Xưởng cần biết đúng tệp nào là logo
+# để ghép vào video ở bước hậu kỳ.
+LOGO_TOI_DA = 1
+VAI_TRO_ANH = ("logo",)
 # Vercel nhận yêu cầu tối đa 4,5 MB nên trên Vercel giới hạn ảnh 4 MB; trang tự thu nhỏ ảnh lớn trước khi gửi.
 ANH_NANG_NHAT = (4 if os.environ.get("VERCEL") else 5) * 1024 * 1024
 MB_ANH = ANH_NANG_NHAT // (1024 * 1024)
@@ -196,7 +200,7 @@ def tao_bang():
         tra_loi TEXT NOT NULL DEFAULT '{}')""",
         f"""CREATE TABLE IF NOT EXISTS anh (
         id TEXT PRIMARY KEY, phieu_id TEXT NOT NULL, ten TEXT NOT NULL, kieu TEXT NOT NULL,
-        kich_thuoc INTEGER NOT NULL, du_lieu {nhi_phan} NOT NULL, tao_luc TEXT NOT NULL)"""]
+        kich_thuoc INTEGER NOT NULL, du_lieu {nhi_phan} NOT NULL, tao_luc TEXT NOT NULL, vai_tro TEXT NOT NULL DEFAULT '')"""]
     # Theo dõi sự đồng ý cho phiếu mới; giữ nguyên dữ liệu phiếu cũ.
     # xoa_luc: nhân viên đã xóa phiếu (nằm trong thùng rác, khôi phục được); quá NGAY_GIU_THUNG_RAC ngày thì xóa hẳn.
     cot_moi = ("lien_he_luc", "dong_y_luu_luc", "dong_y_gui_luc", "bo", "xoa_luc")
@@ -250,7 +254,8 @@ def tao_bang():
         con = ket_noi()
         try:
             cur = con.cursor()
-            for cau in cau_lenh + [f"ALTER TABLE phieu ADD COLUMN IF NOT EXISTS {cot} TEXT" for cot in cot_moi] + sau:
+            for cau in (cau_lenh + [f"ALTER TABLE phieu ADD COLUMN IF NOT EXISTS {cot} TEXT" for cot in cot_moi]
+                        + ["ALTER TABLE anh ADD COLUMN IF NOT EXISTS vai_tro TEXT NOT NULL DEFAULT ''"] + sau):
                 cur.execute(cau)
             con.commit()
         finally:
@@ -262,6 +267,9 @@ def tao_bang():
     for cot in cot_moi:
         if cot not in da_co:
             sql(f"ALTER TABLE phieu ADD COLUMN {cot} TEXT")
+    # vai_tro: '' là ảnh sản phẩm hoặc ảnh tham khảo, 'logo' là tệp logo của khách (ảnh cũ giữ '').
+    if "vai_tro" not in {d[1] for d in sql("PRAGMA table_info(anh)", lay="tat")}:
+        sql("ALTER TABLE anh ADD COLUMN vai_tro TEXT NOT NULL DEFAULT ''")
     for cau in sau:
         sql(cau)
 
@@ -490,7 +498,34 @@ def dam_bao_bo(ngay=False):
     if not dong or not dong[1]:
         nap_bo({**BO_GOC, "phien_ban": ma})
     else:
-        nap_bo({**json.loads(dong[1]), "phien_ban": ma})
+        nap_bo({**gop_cau_moi_cua_ban_goc(json.loads(dong[1])), "phien_ban": ma})
+
+
+def gop_cau_moi_cua_ban_goc(bo):
+    """Bản nhân viên đã sửa được lưu trọn bộ trong cơ sở dữ liệu, nên câu mới thêm vào cau_hoi.json sau đó sẽ không tới
+    được khách. Câu của bản gốc mà kho của bản đã sửa chưa có (kho không bao giờ xóa câu, nên "chưa có" nghĩa là câu mới)
+    được thêm vào kho và vào đúng các loại video như bản gốc, ngay sau câu đứng trước nó trong bản gốc. Câu nhân viên đã
+    bỏ khỏi một loại vẫn nằm trong kho nên không bị đưa trở lại."""
+    co = {c["so"] for c in bo["cau_hoi"]}
+    moi = [c for c in BO_GOC["cau_hoi"] if c["so"] not in co]
+    if not moi:
+        return bo
+    so_moi = {c["so"] for c in moi}
+    nhom_cua = {c["so"]: c["nhom"] for c in bo["cau_hoi"] + moi}
+    thu_tu = [n["id"] for n in BO_GOC["nhom"]]
+    goc_theo_loai = {l["id"]: l["cau"] for l in BO_GOC["loai"]}
+    loai = []
+    for l in bo["loai"]:
+        ds = list(l["cau"])
+        goc = goc_theo_loai.get(l["id"], [])
+        for vt, so in enumerate(goc):
+            if so not in so_moi or so in ds:
+                continue
+            truoc = next((s for s in reversed(goc[:vt]) if s in ds), None)   # câu đứng trước trong bản gốc mà loại này còn giữ
+            ds.insert(ds.index(truoc) + 1 if truoc is not None else 0, so)
+        ds.sort(key=lambda so: thu_tu.index(nhom_cua[so]))   # sắp ổn định: các phần vẫn đúng thứ tự của phiếu
+        loai.append({**l, "cau": ds})
+    return {**bo, "nhom": BO_GOC["nhom"], "cau_hoi": bo["cau_hoi"] + moi, "loai": loai}
 
 
 def _chu_bo(gia_tri, toi_da, ten, bat_buoc=True):
@@ -582,7 +617,7 @@ def kiem_bo(moi):
         goi_y = _chu_bo(c.get("goi_y"), 300, f"{ten_cau}: gợi ý", False)
         if goi_y:
             ra["goi_y"] = goi_y
-        for k in ("co_anh", "anh_nhan", "hien_khi"):
+        for k in ("co_anh", "anh_nhan", "anh_vai_tro", "hien_khi"):
             if goc and k in goc:
                 ra[k] = goc[k]
         truong = c.get("truong")
@@ -966,7 +1001,7 @@ def mau_kem_doan_ngan():
 def du_lieu_cau_hinh():
     return {"studio": TEN_STUDIO, "hen_phan_hoi": HEN_PHAN_HOI, "zalo": LINK_ZALO, "lien_he": LIEN_HE_HIEN_THI, "lien_he_url": LINK_LIEN_HE,
             "bo_cau_hoi": BO_CAU_HOI, "mau": mau_kem_doan_ngan(), "danh_gia": DANH_GIA, "phan_loai": phan_loai(),
-            "anh": {"toi_da": ANH_TOI_DA, "nang_nhat": ANH_NANG_NHAT}}
+            "anh": {"toi_da": ANH_TOI_DA, "nang_nhat": ANH_NANG_NHAT, "logo_toi_da": LOGO_TOI_DA}}
 
 
 async def cau_hinh(request):
@@ -1122,8 +1157,8 @@ def lay_phieu(ma):
 
 
 def danh_sach_anh(ma):
-    dong = sql("SELECT id, ten, kich_thuoc FROM anh WHERE phieu_id=? ORDER BY tao_luc", (ma,), "tat")
-    return [{"id": d[0], "ten": d[1], "kich_thuoc": d[2]} for d in dong]
+    dong = sql("SELECT id, ten, kich_thuoc, vai_tro FROM anh WHERE phieu_id=? ORDER BY tao_luc", (ma,), "tat")
+    return [{"id": d[0], "ten": d[1], "kich_thuoc": d[2], "vai_tro": d[3] or ""} for d in dong]
 
 
 async def xem_phieu(request):
@@ -1195,6 +1230,8 @@ async def tai_anh(request):
             return loi("THIEU_ANH", "Chưa có ảnh nào được chọn.")
         du_lieu = await tep.read(ANH_NANG_NHAT + 1)
         ten_goc = tep.filename or "anh"
+        vai_tro = form.get("vai_tro")
+        vai_tro = vai_tro if isinstance(vai_tro, str) and vai_tro in VAI_TRO_ANH else ""
     if len(du_lieu) > ANH_NANG_NHAT:
         return loi("ANH_QUA_NANG", f"Ảnh nặng quá {MB_ANH} MB. Quý khách hàng vui lòng chọn ảnh nhẹ hơn.", 413)
     try:
@@ -1209,11 +1246,11 @@ async def tai_anh(request):
         with khoa_phieu(phieu["id"]) as (chay, dong):
             if not dong or dong[0]:
                 return "DA_GUI"
-            so = chay("SELECT COUNT(*) FROM anh WHERE phieu_id=?", (phieu["id"],)).fetchone()[0]
-            if so >= ANH_TOI_DA:
-                return "DU_ANH"
-            chay("INSERT INTO anh (id, phieu_id, ten, kieu, kich_thuoc, du_lieu, tao_luc) VALUES (?,?,?,?,?,?,?)",
-                 (secrets.token_urlsafe(12), phieu["id"], ten, kieu, len(du_lieu), du_lieu, bay_gio()))
+            so = chay("SELECT COUNT(*) FROM anh WHERE phieu_id=? AND vai_tro=?", (phieu["id"], vai_tro)).fetchone()[0]
+            if so >= (LOGO_TOI_DA if vai_tro == "logo" else ANH_TOI_DA):
+                return "DU_LOGO" if vai_tro == "logo" else "DU_ANH"
+            chay("INSERT INTO anh (id, phieu_id, ten, kieu, kich_thuoc, du_lieu, tao_luc, vai_tro) VALUES (?,?,?,?,?,?,?,?)",
+                 (secrets.token_urlsafe(12), phieu["id"], ten, kieu, len(du_lieu), du_lieu, bay_gio(), vai_tro))
         return "OK"
 
     ket_qua = await run_in_threadpool(ghi)
@@ -1221,6 +1258,8 @@ async def tai_anh(request):
         return loi("DA_GUI", "Phiếu này đã được gửi.", 409)
     if ket_qua == "DU_ANH":
         return loi("DU_ANH", f"Mỗi phiếu gửi tối đa {ANH_TOI_DA} ảnh.")
+    if ket_qua == "DU_LOGO":
+        return loi("DU_LOGO", "Mỗi phiếu gửi một tệp logo. Quý khách hàng vui lòng bỏ logo cũ trước khi gửi logo khác.")
     return JSONResponse({"anh": await run_in_threadpool(danh_sach_anh, phieu["id"])}, status_code=201)
 
 
@@ -1418,8 +1457,9 @@ def tat_ca_phieu(dieu_kien="p.xoa_luc IS NULL", tham_so=()):
     dong = sql("SELECT p.id, p.tao_luc, p.sua_luc, p.gui_luc, p.nguon, p.nhom_dang_dung, p.tra_loi, p.lien_he_luc FROM phieu p WHERE "
                + dieu_kien + " ORDER BY p.tao_luc DESC", tuple(tham_so), "tat")
     so_anh = dict(sql("SELECT phieu_id, COUNT(*) FROM anh GROUP BY phieu_id", (), "tat"))
+    so_logo = dict(sql("SELECT phieu_id, COUNT(*) FROM anh WHERE vai_tro='logo' GROUP BY phieu_id", (), "tat"))
     return [{"id": d[0], "tao_luc": d[1], "sua_luc": d[2], "gui_luc": d[3], "nguon": d[4], "nhom_dang_dung": d[5],
-             "tra_loi": json.loads(d[6] or "{}"), "lien_he_luc": d[7] or "", "so_anh": so_anh.get(d[0], 0)} for d in dong]
+             "tra_loi": json.loads(d[6] or "{}"), "lien_he_luc": d[7] or "", "so_anh": so_anh.get(d[0], 0), "so_logo": so_logo.get(d[0], 0)} for d in dong]
 
 
 def thong_ke():
@@ -1794,7 +1834,11 @@ KHUON_YEU_CAU = [
                                          ("Người xem", "40.nguoi_xem"), ("Người xem", "48.nguoi_xem"), ("Ứng viên cần tìm", "34.ung_vien"),
                                          ("Người học", "43.nguoi_hoc"), ("Số người học", "43.so_nguoi")]),
     ("Thể loại video là gì?", "Giới thiệu doanh nghiệp, sản phẩm, dịch vụ, sự kiện, đào tạo, tuyên truyền,…",
-     [("Loại video", "_bo"), ("Sản phẩm", "1.san_pham"), ("Thương hiệu", "1.thuong_hieu"), ("Nhóm sản phẩm", "2.nhom"), ("Link sản phẩm", "1.link"),
+     [("Loại video", "_bo"), ("Sản phẩm", "1.san_pham"), ("Sản phẩm, dịch vụ hoặc chủ đề chính", "50.san_pham"),
+      ("Thương hiệu", "1.thuong_hieu"), ("Nhóm sản phẩm", "2.nhom"), ("Link sản phẩm", "1.link"),
+      ("Điểm mạnh cần thể hiện", "50.diem_manh"), ("Điểm mạnh cần thể hiện", "52.diem_manh"),
+      ("Điều chứng minh chất lượng", "50.chung_minh"), ("Điều chứng minh chất lượng", "52.chung_minh"),
+      ("Chi tiết chứng minh", "50.chi_tiet"), ("Chi tiết chứng minh", "52.chi_tiet"),
       ("Đơn vị", "21.ten_don_vi"), ("Website, trang mạng xã hội", "21.link"), ("Ngành", "22.nganh"), ("Loại trường", "38.loai_truong"),
       ("Nội dung cần nói", "31.noi_dung"), ("Thông điệp chính", "31.thong_diep"), ("Vị trí cần tuyển", "33.vi_tri"), ("Số người cần tuyển", "33.so_luong"),
       ("Chủ đề đào tạo", "42.chu_de"), ("Nhóm đào tạo", "42.loai"), ("Tài liệu đào tạo", "44.tai_lieu"), ("Phần cần thêm", "45.them"),
@@ -1806,19 +1850,22 @@ KHUON_YEU_CAU = [
      [("Kiểu video thích", "11.kieu"), ("Tốc độ đọc", "15.toc_do")]),
     ("Video mẫu mong muốn?", "Nếu có", [("Mẫu tham khảo trên web", "_mau")]),
     ("Khách hàng cung cấp cho Bpro những gì? Cần Bpro thực hiện những gì?", "Kịch bản, tư liệu, hình ảnh, video, thông tin sản phẩm,…",
-     [("Đã có sẵn", "12.da_co"), ("Đã có sẵn", "29.da_co"), ("Ảnh gửi kèm phiếu", "_so_anh")]),
+     [("Đã có sẵn", "12.da_co"), ("Đã có sẵn", "29.da_co"), ("Ảnh gửi kèm phiếu", "_so_anh"), ("Tệp logo gửi kèm phiếu", "_logo")]),
     ("Cần quay bao nhiêu địa điểm? Vị trí, diện tích, số lượng người tại địa điểm quay?", "Đối với video quay dựng", [("Địa điểm quay", "28.dia_diem")]),
     ("Thời gian quay kéo dài mấy ngày? Cách di chuyển? Ngày quay dự kiến?", "Đối với video quay dựng", [("Thời gian quay", "28.so_ngay")]),
     ("Video có cần diễn viên không?", "Nêu rõ giới tính, độ tuổi, quốc tịch và các yêu cầu khác", [("Người xuất hiện", "28.nguoi")]),
     ("Video có cần cảnh quay flycam không?", None, [("Flycam", "28.flycam")]),
     ("Thời lượng video mong muốn", None, [("Mỗi video dài", "10.do_dai"), ("Mỗi video dài", "25.do_dai"), ("Số video", "9.so_video"), ("Số video", "24.so_video")]),
-    ("Video có cần voice không?", "Ngôn ngữ nào, nam hay nữ, vùng miền nào", [("Ngôn ngữ", "14.ngon_ngu"), ("Giọng đọc", "15.giong"), ("Giọng vùng", "15.vung")]),
+    ("Video có cần voice không?", "Ngôn ngữ nào, nam hay nữ, vùng miền nào", [("Ngôn ngữ", "14.ngon_ngu"), ("Giọng đọc", "15.giong"), ("Giọng vùng", "15.vung"),
+                                                                              ("Nhạc nền", "51.khong_khi"), ("Nhạc tham khảo", "51.tham_khao")]),
     ("Chất lượng video như thế nào?", "Full HD, 2K, 4K,…", []),
     ("Tỷ lệ khung hình video", "16:9, 9:16, 1:1,…", [("Khung hình", "26.khung"), ("Nơi đăng", "7.noi_dang"), ("Nơi dùng", "23.dung_o"),
                                                      ("Chạy quảng cáo trả phí", "8.quang_cao")]),
     ("Thời gian cần hoàn thiện video là lúc nào?", None, [("Cần có video", "17.han")]),
     ("Dự trù kinh phí", "Nếu có", [("Dự định chi", "18.ngan_sach")]),
     ("Các yêu cầu khác", "Nếu có", [("Thông tin ghi trong video", "5.hien_dung"), ("Thông tin ghi trong video", "36.hien_dung"),
+                                    ("Vị trí logo trong video", "49.logo"), ("Tên thương hiệu ghi trong video", "49.ten_hien"),
+                                    ("Slogan hoặc câu chốt", "49.slogan"), ("Màu thương hiệu", "49.mau"),
                                     ("Điều cần tránh", "13.can_tranh"),
                                     ("Câu chữ cần giữ nguyên", "13.giu_nguyen"), ("Biết đến B PRODUCTIONS qua", "20.nguon")]),
 ]
@@ -1871,6 +1918,8 @@ def _xl_gia_tri(p, khoa):
         return p["tra_loi"].get("_mau", "")
     if khoa == "_so_anh":
         return f'{p["so_anh"]} ảnh' if p["so_anh"] else ""
+    if khoa == "_logo":
+        return "Có, tệp logo nằm trong ảnh khách gửi" if p.get("so_logo") else ""
     return gop(p["tra_loi"], khoa)
 
 
@@ -1946,7 +1995,7 @@ def _xl_anh_nho(du_lieu):
 
 def _xl_anh_khach(trang, p, k, d, goc, ngan_sach):
     """Mục "ẢNH KHÁCH GỬI" trên trang của từng khách: mỗi ảnh một hàng (tên tệp có link mở ảnh gốc, ảnh thu nhỏ bên phải)."""
-    ds = sql("SELECT id, ten, du_lieu FROM anh WHERE phieu_id=? ORDER BY tao_luc", (p["id"],), "tat")
+    ds = sql("SELECT id, ten, du_lieu, vai_tro FROM anh WHERE phieu_id=? ORDER BY tao_luc", (p["id"],), "tat")
     if not ds:
         return d
     from openpyxl.drawing.image import Image as AnhXL
@@ -1961,10 +2010,10 @@ def _xl_anh_khach(trang, p, k, d, goc, ngan_sach):
     trang.merge_cells(f"A{d}:C{d}")
     o = trang.cell(row=d, column=1, value="Bấm tên ảnh để mở ảnh gốc (cần đăng nhập trang nhân viên trên trình duyệt).")
     o.font = k["phu"]
-    for stt, (ma_anh, ten, du_lieu) in enumerate(ds, start=1):
+    for stt, (ma_anh, ten, du_lieu, vai_tro) in enumerate(ds, start=1):
         d += 1
         o = trang.cell(row=d, column=1, value=stt); o.font = k["chu"]; o.alignment = k["giua"]
-        o = trang.cell(row=d, column=2, value=an_toan_excel(ten or f"Ảnh {stt}"))
+        o = trang.cell(row=d, column=2, value=an_toan_excel(("Logo: " if vai_tro == "logo" else "") + (ten or f"Ảnh {stt}")))
         o.hyperlink = f"{goc}/api/nhan-vien/anh/{ma_anh}"
         o.font = Font(name=XL_CHU, size=10.5, color=XL_DEN, underline="single"); o.alignment = k["trai_giua"]
         for c in (1, 2, 3):
@@ -2221,6 +2270,17 @@ KHOA_TOM_LUOC = {
     "ngon_ngu": ["14.ngon_ngu"], "giong": ["15.giong", "15.vung", "15.toc_do"], "ai": ["16.ai"],
     "da_co": ["12.da_co", "29.da_co"], "can_tranh": ["13.can_tranh"], "giu_nguyen": ["13.giu_nguyen"],
     "hien_dung": ["5.hien_dung", "36.hien_dung"], "han": ["17.han"], "ngan_sach": ["18.ngan_sach"],
+    # Thương hiệu, chất lượng sản phẩm, nhạc (03/12/2026): Xưởng đọc các ý này để lập prompt và ghép logo.
+    "san_pham": ["1.san_pham", "50.san_pham"], "thuong_hieu": ["49.ten_hien", "1.thuong_hieu"], "don_vi": ["21.ten_don_vi"],
+    "diem_manh": ["50.diem_manh", "52.diem_manh"], "diem_nhan": ["3.diem_nho", "35.diem_hut", "41.diem_manh"],
+    "chung_minh": ["50.chung_minh", "52.chung_minh"], "chung_minh_chi_tiet": ["50.chi_tiet", "52.chi_tiet"],
+    "logo": ["49.logo"], "slogan": ["49.slogan"], "mau_thuong_hieu": ["49.mau"],
+    "nhac": ["51.khong_khi"], "nhac_tham_khao": ["51.tham_khao"],
+    # Nội dung riêng của từng loại video và kiểu video khách thích: Xưởng lập danh sách "nội dung phải có trong phim" từ các ý này.
+    "kieu_video": ["11.kieu"], "nganh": ["22.nganh", "2.nhom", "38.loai_truong"],
+    "noi_dung": ["31.noi_dung"], "thong_diep": ["31.thong_diep"], "vi_tri": ["33.vi_tri", "33.so_luong"],
+    "chu_de": ["42.chu_de", "42.loai"], "phan_them": ["45.them"],
+    "su_kien": ["46.ten_su_kien", "46.loai_su_kien", "46.ngay", "46.dia_diem"], "mo_ta": ["48.mo_ta"],
 }
 
 
@@ -2246,9 +2306,9 @@ def cau_ho_so(tra_loi):
     return ra
 
 
-def _hs_khuon(tra_loi, so_anh):
+def _hs_khuon(tra_loi, so_anh, so_logo=0):
     """Câu trả lời xếp theo khuôn 17 mục của studio (cùng khuôn với file Excel)."""
-    p = {"tra_loi": tra_loi, "so_anh": so_anh}
+    p = {"tra_loi": tra_loi, "so_anh": so_anh, "so_logo": so_logo}
     ra = []
     for muc, goi_y, nguon in KHUON_YEU_CAU:
         dong = []
@@ -2337,11 +2397,14 @@ def _hs_noi_dung(chay, hs):
     """Nội dung bản chốt từ dữ liệu hiện tại, và ảnh khách gửi {tên tệp trong gói: dữ liệu}."""
     dong, tra_loi = hs["dong"], hs["tra_loi"]
     anh, tep_anh = [], {}
-    for i, (ten, kieu, kich_thuoc, du_lieu) in enumerate(chay("SELECT ten, kieu, kich_thuoc, du_lieu FROM anh WHERE phieu_id=? ORDER BY tao_luc, id",
-                                                              (hs["ma"],)).fetchall(), start=1):
+    for i, (ten, kieu, kich_thuoc, du_lieu, vai_tro) in enumerate(chay("SELECT ten, kieu, kich_thuoc, du_lieu, vai_tro FROM anh WHERE phieu_id=? ORDER BY tao_luc, id",
+                                                                       (hs["ma"],)).fetchall(), start=1):
         du_lieu = bytes(du_lieu)
-        tep = ho_so.ten_tep_an_toan(i, ten, kieu)
-        anh.append({"tep": tep, "ten": ten, "kich_thuoc": kich_thuoc, "sha256": hashlib.sha256(du_lieu).hexdigest()})
+        tep = ho_so.ten_tep_an_toan(i, ten, kieu, vai_tro or "")
+        muc = {"tep": tep, "ten": ten, "kich_thuoc": kich_thuoc, "sha256": hashlib.sha256(du_lieu).hexdigest()}
+        if vai_tro:      # chỉ ghi khi có vai trò: bản chốt của hồ sơ không có logo giữ đúng cấu trúc cũ
+            muc["vai_tro"] = vai_tro
+        anh.append(muc)
         tep_anh[tep] = du_lieu
     chinh, phu = ten_khach_va_viec(tra_loi)
     m = next((m for m in MAU if m["ma"] == tra_loi.get("_mau")), None)
@@ -2352,7 +2415,7 @@ def _hs_noi_dung(chay, hs):
              "kenh": gop(tra_loi, "19.kenh"), "lien_he": tra_loi.get("19.dia_chi", "")}
     tom_luoc = {ten: "; ".join(dict.fromkeys(g for g in (gop(tra_loi, k) for k in khoa) if g)) for ten, khoa in KHOA_TOM_LUOC.items()}
     nd = ho_so.noi_dung_chot(hs["ma"], hs["phien_ban"], BO_CAU_HOI["phien_ban"], phieu, khach, hs["cau"],
-                             _hs_khuon(tra_loi, len(anh)), tom_luoc, anh, tra_loi, hs["khach_hien"])
+                             _hs_khuon(tra_loi, len(anh), sum(1 for a in anh if a.get("vai_tro") == "logo")), tom_luoc, anh, tra_loi, hs["khach_hien"])
     return nd, tep_anh
 
 

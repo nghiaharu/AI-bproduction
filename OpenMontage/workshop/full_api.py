@@ -65,7 +65,7 @@ class LLMSettingsInput(Payload):
 
 class ResultImport(Payload):
     path: str = Field(max_length=700)
-    role: Literal["footage", "take", "character", "location", "prop", "frame", "reference", "music", "voice", "sfx", "audio", "subtitle"]
+    role: Literal["footage", "take", "character", "location", "prop", "frame", "reference", "logo", "music", "voice", "sfx", "audio", "subtitle"]
     shot: str | None = None
 
 

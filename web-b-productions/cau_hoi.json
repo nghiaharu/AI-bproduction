@@ -1,15 +1,15 @@
 {
-  "phien_ban": "2026-11-19",
+  "phien_ban": "2026-12-03",
   "bo_mac_dinh": "san-pham-dich-vu",
   "loai": [
-    {"id": "doanh-nghiep", "ten": "Video doanh nghiệp", "mo_ta": "Giới thiệu công ty, nhà máy, đội ngũ", "cau": [21, 22, 31, 30, 32, 23, 24, 25, 26, 27, 28, 29, 13, 14, 15, 16, 17, 18, 19, 20]},
-    {"id": "tuyen-dung", "ten": "Video tuyển dụng", "mo_ta": "Thu hút ứng viên cho vị trí đang tuyển", "cau": [21, 22, 33, 34, 35, 36, 23, 24, 25, 26, 27, 28, 29, 14, 15, 16, 17, 18, 19, 20]},
-    {"id": "san-pham-dich-vu", "ten": "Sản phẩm, dịch vụ", "mo_ta": "Giới thiệu và bán sản phẩm, dịch vụ", "cau": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]},
-    {"id": "mang-xa-hoi", "ten": "Video mạng xã hội", "mo_ta": "Nội dung cho kênh TikTok, Facebook, YouTube", "cau": [21, 22, 37, 4, 5, 6, 7, 8, 9, 10, 11, 29, 13, 14, 15, 16, 17, 18, 19, 20]},
-    {"id": "giao-duc", "ten": "Giáo dục, tuyển sinh", "mo_ta": "Tuyển sinh, giới thiệu trường và khóa học", "cau": [21, 38, 39, 40, 41, 23, 24, 25, 26, 27, 28, 29, 13, 14, 15, 16, 17, 18, 19, 20]},
-    {"id": "dao-tao", "ten": "Video đào tạo nhân viên", "mo_ta": "Quy trình, kỹ năng, hội nhập", "cau": [21, 42, 43, 44, 45, 23, 24, 25, 26, 27, 28, 29, 13, 14, 15, 16, 17, 18, 19, 20]},
-    {"id": "su-kien", "ten": "Sự kiện", "mo_ta": "Trước, trong và sau sự kiện", "cau": [21, 46, 47, 23, 24, 25, 26, 27, 28, 29, 13, 14, 15, 16, 17, 18, 19, 20]},
-    {"id": "khac", "ten": "Khác", "mo_ta": "Loại video khác, mô tả để chúng tôi tư vấn", "cau": [21, 22, 48, 23, 24, 25, 26, 27, 28, 29, 13, 14, 15, 16, 17, 18, 19, 20]}
+    {"id": "doanh-nghiep", "ten": "Video doanh nghiệp", "mo_ta": "Giới thiệu công ty, nhà máy, đội ngũ", "cau": [21, 22, 31, 30, 32, 23, 24, 25, 26, 27, 28, 29, 49, 13, 14, 15, 51, 16, 17, 18, 19, 20]},
+    {"id": "tuyen-dung", "ten": "Video tuyển dụng", "mo_ta": "Thu hút ứng viên cho vị trí đang tuyển", "cau": [21, 22, 33, 34, 35, 36, 23, 24, 25, 26, 27, 28, 29, 49, 14, 15, 51, 16, 17, 18, 19, 20]},
+    {"id": "san-pham-dich-vu", "ten": "Sản phẩm, dịch vụ", "mo_ta": "Giới thiệu và bán sản phẩm, dịch vụ", "cau": [1, 2, 3, 52, 4, 5, 6, 7, 8, 9, 10, 11, 12, 49, 13, 14, 15, 51, 16, 17, 18, 19, 20]},
+    {"id": "mang-xa-hoi", "ten": "Video mạng xã hội", "mo_ta": "Nội dung cho kênh TikTok, Facebook, YouTube", "cau": [21, 22, 37, 50, 4, 5, 6, 7, 8, 9, 10, 11, 29, 49, 13, 14, 15, 51, 16, 17, 18, 19, 20]},
+    {"id": "giao-duc", "ten": "Giáo dục, tuyển sinh", "mo_ta": "Tuyển sinh, giới thiệu trường và khóa học", "cau": [21, 38, 39, 40, 41, 23, 24, 25, 26, 27, 28, 29, 49, 13, 14, 15, 51, 16, 17, 18, 19, 20]},
+    {"id": "dao-tao", "ten": "Video đào tạo nhân viên", "mo_ta": "Quy trình, kỹ năng, hội nhập", "cau": [21, 42, 43, 44, 45, 23, 24, 25, 26, 27, 28, 29, 49, 13, 14, 15, 51, 16, 17, 18, 19, 20]},
+    {"id": "su-kien", "ten": "Sự kiện", "mo_ta": "Trước, trong và sau sự kiện", "cau": [21, 46, 47, 23, 24, 25, 26, 27, 28, 29, 49, 13, 14, 15, 51, 16, 17, 18, 19, 20]},
+    {"id": "khac", "ten": "Khác", "mo_ta": "Loại video khác, mô tả để chúng tôi tư vấn", "cau": [21, 22, 48, 23, 24, 25, 26, 27, 28, 29, 49, 13, 14, 15, 51, 16, 17, 18, 19, 20]}
   ],
   "nhom": [
     {"id": "loai-video", "ten": "Loại video", "mo_ta": "Mỗi loại video có bộ câu hỏi riêng, hợp với việc Quý khách hàng cần làm"},
@@ -111,7 +111,7 @@
      "truong": [
        {"id": "nguon", "kieu": "mot", "bat_buoc": true, "tu_dien": true, "lua_chon": ["TikTok", "Facebook", "YouTube", "Người quen giới thiệu"]}
      ]},
-    {"so": 21, "nhom": "thong-tin", "cau": "Xin cho biết tên công ty, cửa hàng, trường học hoặc tổ chức của Quý khách hàng.", "co_anh": true, "anh_nhan": "Gửi kèm logo hoặc ảnh tham khảo, nếu có",
+    {"so": 21, "nhom": "thong-tin", "cau": "Xin cho biết tên công ty, cửa hàng, trường học hoặc tổ chức của Quý khách hàng.", "co_anh": true, "anh_nhan": "Gửi kèm ảnh tham khảo, nếu có",
      "truong": [
        {"id": "ten_don_vi", "kieu": "chu", "nhan": "Tên đơn vị", "vi_du": "Công ty TNHH Nắng Việt", "bat_buoc": true},
        {"id": "link", "kieu": "chu", "nhan": "Website hoặc trang mạng xã hội, nếu có", "vi_du": "https://…", "bat_buoc": false}
@@ -238,6 +238,31 @@
        {"id": "mo_ta", "kieu": "doan", "nhan": "Mô tả ngắn", "vi_du": "Video hướng dẫn khách lắp đặt máy lọc nước tại nhà", "bat_buoc": true},
        {"id": "muc_dich", "kieu": "chu", "nhan": "Video dùng để làm gì, nếu đã rõ", "vi_du": "Gửi kèm khi giao hàng", "bat_buoc": false},
        {"id": "nguoi_xem", "kieu": "chu", "nhan": "Người xem là ai, nếu đã rõ", "vi_du": "Khách đã mua máy", "bat_buoc": false}
+     ]},
+    {"so": 49, "nhom": "noi-dung", "cau": "Logo và thương hiệu của Quý khách hàng xuất hiện trong video như thế nào?", "goi_y": "Logo được ghép vào video đúng tệp Quý khách hàng gửi, không vẽ lại bằng AI.", "co_anh": true, "anh_vai_tro": "logo", "anh_nhan": "Gửi logo, nếu có (tệp PNG nền trong suốt là tốt nhất)",
+     "truong": [
+       {"id": "logo", "kieu": "mot", "nhan": "Vị trí logo trong video", "bat_buoc": true, "lua_chon": ["Màn hình kết cuối video", "Góc màn hình suốt video", "Cả hai vị trí", "Không đưa logo vào video", "Nhờ chúng tôi tư vấn"]},
+       {"id": "ten_hien", "kieu": "chu", "nhan": "Tên thương hiệu ghi trong video", "vi_du": "NẮNG VIỆT", "bat_buoc": false},
+       {"id": "slogan", "kieu": "chu", "nhan": "Slogan hoặc câu chốt", "vi_du": "Ngon từ hạt đầu tiên", "bat_buoc": false},
+       {"id": "mau", "kieu": "chu", "nhan": "Màu thương hiệu", "vi_du": "Xanh lá đậm và trắng", "bat_buoc": false}
+     ]},
+    {"so": 50, "nhom": "san-pham", "cau": "Video này giới thiệu sản phẩm, dịch vụ nào và điểm mạnh của nó là gì?", "goi_y": "Video sẽ thể hiện đúng những điểm Quý khách hàng ghi ở đây. Xin chỉ ghi điều có thật.", "co_anh": true, "anh_nhan": "Gửi kèm ảnh sản phẩm, nếu có",
+     "truong": [
+       {"id": "san_pham", "kieu": "chu", "nhan": "Sản phẩm, dịch vụ hoặc chủ đề chính", "vi_du": "Trà sữa trân châu đường đen", "bat_buoc": true},
+       {"id": "diem_manh", "kieu": "doan", "nhan": "Điểm mạnh muốn người xem thấy, tối đa ba ý", "vi_du": "Trân châu nấu mới mỗi ngày; trà ủ lạnh 8 tiếng; không dùng bột béo", "bat_buoc": true},
+       {"id": "chung_minh", "kieu": "nhieu", "nhan": "Điều chứng minh chất lượng (không bắt buộc)", "bat_buoc": false, "tu_dien": true, "lua_chon": ["Chứng nhận, kiểm định", "Số liệu, kết quả thực tế", "Đánh giá của khách hàng", "Giải thưởng", "Nguyên liệu, xuất xứ", "Bảo hành, cam kết"]},
+       {"id": "chi_tiet", "kieu": "doan", "nhan": "Chi tiết chứng minh", "vi_du": "Chứng nhận an toàn thực phẩm; hơn 2.000 đánh giá 5 sao trên ShopeeFood", "bat_buoc": false}
+     ]},
+    {"so": 51, "nhom": "noi-dung", "cau": "Quý khách hàng muốn nhạc nền của video như thế nào?", "goi_y": "Một bản nhạc dùng xuyên suốt video, chọn theo sản phẩm, người xem và nơi đăng.",
+     "truong": [
+       {"id": "khong_khi", "kieu": "mot", "nhan": "Không khí nhạc", "bat_buoc": true, "tu_dien": true, "lua_chon": ["Sôi động, trẻ trung", "Nhẹ nhàng, ấm áp", "Sang trọng, tinh tế", "Vui nhộn, dễ thương", "Mạnh mẽ, truyền cảm hứng", "Không cần nhạc nền", "Nhờ chúng tôi tư vấn"]},
+       {"id": "tham_khao", "kieu": "chu", "nhan": "Bài nhạc hoặc video có nhạc muốn tham khảo", "vi_du": "Link TikTok hoặc YouTube", "bat_buoc": false}
+     ]},
+    {"so": 52, "nhom": "san-pham", "cau": "Điều gì cho thấy sản phẩm của Quý khách hàng tốt?", "goi_y": "Video sẽ thể hiện đúng những điểm Quý khách hàng ghi ở đây. Xin chỉ ghi điều có thật.",
+     "truong": [
+       {"id": "diem_manh", "kieu": "doan", "nhan": "Điểm mạnh cụ thể, tối đa ba ý", "vi_du": "Lên màu chuẩn sau một lần thoa; giữ màu 8 tiếng; có thành phần dưỡng ẩm", "bat_buoc": true},
+       {"id": "chung_minh", "kieu": "nhieu", "nhan": "Điều chứng minh chất lượng (không bắt buộc)", "bat_buoc": false, "tu_dien": true, "lua_chon": ["Chứng nhận, kiểm định", "Số liệu, kết quả thực tế", "Đánh giá của khách hàng", "Giải thưởng", "Nguyên liệu, xuất xứ", "Bảo hành, cam kết"]},
+       {"id": "chi_tiet", "kieu": "doan", "nhan": "Chi tiết chứng minh", "vi_du": "Phiếu công bố mỹ phẩm; hơn 5.000 khách mua lại", "bat_buoc": false}
      ]}
   ]
 }

@@ -36,6 +36,14 @@ def goi(duong, than=None):
         return json.loads(r.read() or b'{}')
 
 
+_bo = goi('/api/cau-hinh')['bo_cau_hoi']
+# Số câu của phiếu "Sản phẩm, dịch vụ": câu nào cũng có ô bắt buộc, trừ câu 13 mà bài thử có điền, nên đây cũng là số câu đã trả lời.
+_cau = next(l for l in _bo['loai'] if l['id'] == _bo['bo_mac_dinh'])['cau']
+SO_CAU = len(_cau)
+# Nút và thông báo ghi số câu khách thấy trên trang (1, 2, 3…); data-so là số câu trong kho. Hai số khác nhau từ khi phiếu có thêm câu mới.
+HIEN = {so: vt for vt, so in enumerate(_cau, start=1)}
+
+
 def gui_phieu(san_pham, ten):
     """Gửi một phiếu "Sản phẩm, dịch vụ" đủ câu bắt buộc, như khách điền trên trang."""
     bo = goi('/api/cau-hinh')['bo_cau_hoi']
@@ -80,7 +88,7 @@ with sync_playwright() as p:
     hs.get_by_role('button', name='Mở hồ sơ').click()
     expect(hs.locator('.hs-tinh')).to_contain_text('phiên bản 0')
     so_cau = hs.locator('.hs-cau').count()
-    assert so_cau == 20, so_cau
+    assert so_cau == SO_CAU, so_cau
     expect(hs.get_by_role('button', name='Gửi duyệt')).to_be_disabled()
     if anh:
         dong.screenshot(path=str(anh / 'ho-so-01-chua-lap.png'))
@@ -102,26 +110,26 @@ with sync_playwright() as p:
 
     # 3) Đánh dấu cần hỏi lại: phải ghi điều cần hỏi; hiện trong danh sách việc còn lại
     cau18 = hs.locator('.hs-cau[data-so="18"]')
-    cau18.get_by_role('button', name='Đánh dấu câu 18 cần hỏi lại khách').click()
+    cau18.get_by_role('button', name=f'Đánh dấu câu {HIEN[18]} cần hỏi lại khách').click()
     hop = hs.locator('.nv-hoi')
     hop.get_by_role('button', name='Đánh dấu cần hỏi lại').click()
     expect(hop).to_be_visible()                                              # thiếu điều cần hỏi: giữ hộp
     hop.locator('textarea').fill('Khách chưa chốt ngân sách, hẹn trả lời thứ Sáu')
     hop.get_by_role('button', name='Đánh dấu cần hỏi lại').click()
     expect(cau18.locator('.hs-tt')).to_have_text('Cần hỏi lại')
-    expect(hs.locator('.hs-con')).to_contain_text('Câu 18 đang đánh dấu cần hỏi lại khách')
+    expect(hs.locator('.hs-con')).to_contain_text(f'Câu {HIEN[18]} đang đánh dấu cần hỏi lại khách')
 
     # 4) Xác nhận các câu còn lại một lượt (câu cần hỏi lại giữ nguyên)
-    hs.get_by_role('button', name='Xác nhận 17 câu đã trả lời').click()
-    hs.locator('.nv-hoi').get_by_role('button', name='Xác nhận 17 câu').click()
-    expect(hs.locator('.hs-tt.xac-nhan')).to_have_count(19)
+    hs.get_by_role('button', name=f'Xác nhận {SO_CAU - 3} câu đã trả lời').click()   # đã xác nhận câu 1, 2; câu 18 đang cần hỏi lại
+    hs.locator('.nv-hoi').get_by_role('button', name=f'Xác nhận {SO_CAU - 3} câu').click()
+    expect(hs.locator('.hs-tt.xac-nhan')).to_have_count(SO_CAU - 1)
     expect(cau18.locator('.hs-tt')).to_have_text('Cần hỏi lại')
     expect(hs.get_by_role('button', name='Gửi duyệt')).to_be_disabled()
     if anh:
         dong.screenshot(path=str(anh / 'ho-so-02-dang-soan.png'))
 
     # 5) Hỏi xong: xác nhận câu 18 kèm ghi chú, gửi duyệt
-    cau18.get_by_role('button', name='Xác nhận câu 18').click()
+    cau18.get_by_role('button', name=f'Xác nhận câu {HIEN[18]}').click()
     expect(cau18.locator('.hs-tt')).to_have_text('Đã xác nhận')
     expect(hs.locator('.hs-con')).to_have_count(0)
     hs.get_by_role('button', name='Gửi duyệt').click()
@@ -149,7 +157,7 @@ with sync_playwright() as p:
 
     # 7) Sửa ghi chú câu 9, gửi duyệt lại, duyệt
     cau9 = hs.locator('.hs-cau[data-so="9"]')
-    cau9.get_by_role('button', name='Sửa ghi chú câu 9').click()
+    cau9.get_by_role('button', name=f'Sửa ghi chú câu {HIEN[9]}').click()
     hop = hs.locator('.nv-hoi')
     hop.locator('textarea').fill('Khách chốt 3 video')
     hop.get_by_role('button', name='Xác nhận').click()
@@ -196,10 +204,10 @@ with sync_playwright() as p:
     dong.locator('summary').click()
     hs = dong.locator('.hs')
     hs.get_by_role('button', name='Mở hồ sơ').click()
-    hs.get_by_role('button', name='Xác nhận 20 câu đã trả lời').click()
-    hs.locator('.nv-hoi').get_by_role('button', name='Xác nhận 20 câu').click()
-    expect(hs.locator('.hs-tt.xac-nhan')).to_have_count(20)
-    hs.locator('.hs-cau[data-so="9"]').get_by_role('button', name='Sửa ghi chú câu 9').click()
+    hs.get_by_role('button', name=f'Xác nhận {SO_CAU} câu đã trả lời').click()
+    hs.locator('.nv-hoi').get_by_role('button', name=f'Xác nhận {SO_CAU} câu').click()
+    expect(hs.locator('.hs-tt.xac-nhan')).to_have_count(SO_CAU)
+    hs.locator('.hs-cau[data-so="9"]').get_by_role('button', name=f'Sửa ghi chú câu {HIEN[9]}').click()
     hs.locator('.nv-hoi textarea').fill('Qua điện thoại: khách cần 2 video')
     hs.locator('.nv-hoi').get_by_role('button', name='Xác nhận').click()
     expect(hs.locator('.hs-cau[data-so="9"] .hs-ghi')).to_contain_text('khách cần 2 video')
@@ -219,7 +227,7 @@ with sync_playwright() as p:
         trang.goto(link, wait_until='networkidle')
         expect(trang.locator('#xl-tieu-de')).to_be_visible()
         expect(trang.locator('#xl-mo-dau')).to_contain_text('Kính gửi Chị Hoa')
-        expect(trang.locator('#xl-ds li')).to_have_count(20)
+        expect(trang.locator('#xl-ds li')).to_have_count(SO_CAU)
         expect(trang.locator('#xl-ds .xl-them')).to_have_text('B PRODUCTIONS ghi thêm: Qua điện thoại: khách cần 2 video')
         assert trang.evaluate('document.documentElement.scrollWidth') <= rong, f'trang khách tràn ngang ở khổ {rong}'
         if anh:
@@ -276,7 +284,7 @@ with sync_playwright() as p:
     dong.locator('summary').click()
     hs = dong.locator('.hs')
     hs.get_by_role('button', name='Mở hồ sơ').click()
-    expect(hs.locator('.hs-cau')).to_have_count(20)
+    expect(hs.locator('.hs-cau')).to_have_count(SO_CAU)
     hs.locator('.hs-cau[data-so="3"]').get_by_role('button', name='Đánh dấu câu 3 cần hỏi lại khách').click()
     expect(hs.locator('.nv-hoi')).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth') <= 390, 'tràn ngang ở khổ điện thoại'
