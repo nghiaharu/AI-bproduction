@@ -241,7 +241,7 @@
         const khu = tao("div", "anh-khach"); ct.append(khu);
         d.addEventListener("toggle", async () => {
           if (!d.open || khu.childElementCount) return;
-          try { (await goi(`/api/nhan-vien/phieu/${p.id}/anh`)).anh.forEach(a => { const lk = tao("a"), i = tao("img"); lk.href = `/api/nhan-vien/anh/${a.id}`; lk.target = "_blank"; lk.rel = "noopener"; i.src = lk.href; i.alt = a.ten; i.loading = "lazy"; lk.append(i); khu.append(lk); }); } catch { /* bỏ qua */ }
+          try { (await goi(`/api/nhan-vien/phieu/${p.id}/anh`)).anh.forEach(a => { const lk = tao("a"), i = tao("img"); lk.href = `/api/nhan-vien/anh/${a.id}`; lk.target = "_blank"; lk.rel = "noopener"; i.src = lk.href; i.alt = a.vai_tro === "logo" ? `Logo: ${a.ten}` : a.ten; i.loading = "lazy"; if (a.vai_tro === "logo") { lk.classList.add("la-logo"); lk.title = "Logo khách gửi (ghép vào video ở bước hậu kỳ)"; lk.dataset.nhan = "Logo"; } lk.append(i); khu.append(lk); }); } catch { /* bỏ qua */ }
         });
       }
       window.BPHoSo?.gan(p, ct, nhanHs);   // hồ sơ thông tin và cổng duyệt 01 (ho-so.js), chỉ với phiếu đã gửi

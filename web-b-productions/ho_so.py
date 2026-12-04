@@ -124,12 +124,13 @@ def _gon(chu):
     return re.sub(r"\s*\n\s*", " / ", str(chu or "").strip())
 
 
-def ten_tep_an_toan(so, ten, kieu):
-    """Tên tệp ảnh trong ZIP: có số thứ tự, bỏ ký tự lạ và đường dẫn trong tên khách đặt."""
+def ten_tep_an_toan(so, ten, kieu, vai_tro=""):
+    """Tên tệp ảnh trong ZIP: có số thứ tự, bỏ ký tự lạ và đường dẫn trong tên khách đặt.
+    Tệp logo của khách có chữ LOGO ngay sau số thứ tự, để người làm video và Xưởng nhận ra ngay."""
     duoi = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}.get(kieu, "")
     goc = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", str(ten or ""))
     goc = re.sub(r"[^\w\-]+", "_", goc, flags=re.UNICODE).strip("_")[:60] or "anh"
-    return f"{so:02d}_{goc}{duoi}"
+    return f"{so:02d}_{'LOGO_' if vai_tro == 'logo' else ''}{goc}{duoi}"
 
 
 def _nhan_ban(tt, la_ban_cu, co_ban_chot):
@@ -246,8 +247,15 @@ def cac_tep(nd, ban_chot, quyet_dinh, tt, la_ban_cu, ten_studio="B PRODUCTIONS")
     tep["OUTPUT/FOLDER_THONG_TIN/05_TAI_NGUYEN_VA_QUYEN_SU_DUNG.md"] = "\n".join([
         "# 05 — TÀI NGUYÊN VÀ QUYỀN SỬ DỤNG", "", dau, "",
         "## Tệp khách gửi kèm phiếu",
-        _bang(["Tệp trong INPUT/FILE_GOC_CUA_KHACH", "Tên khách đặt", "Dung lượng (byte)", "SHA-256"],
-              [[a["tep"], a["ten"], a["kich_thuoc"], a["sha256"]] for a in nd["anh"]]) if nd["anh"] else "_Khách không gửi ảnh kèm phiếu._", "",
+        _bang(["Tệp trong INPUT/FILE_GOC_CUA_KHACH", "Vai trò", "Tên khách đặt", "Dung lượng (byte)", "SHA-256"],
+              [[a["tep"], "Logo" if a.get("vai_tro") == "logo" else "Ảnh sản phẩm hoặc tham khảo", a["ten"], a["kich_thuoc"], a["sha256"]]
+               for a in nd["anh"]]) if nd["anh"] else "_Khách không gửi ảnh kèm phiếu._", "",
+        "## Logo và thương hiệu trong video",
+        _dong("Tệp logo khách gửi", ", ".join(a["tep"] for a in nd["anh"] if a.get("vai_tro") == "logo")
+              or "Chưa có: hỏi khách tệp logo gốc (PNG nền trong suốt hoặc tệp vector) trước giai đoạn 03"),
+        _dong("Vị trí logo khách chọn", tl.get("logo")), _dong("Tên thương hiệu ghi trong video", tl.get("thuong_hieu")),
+        _dong("Slogan hoặc câu chốt", tl.get("slogan")), _dong("Màu thương hiệu", tl.get("mau_thuong_hieu")),
+        "- Logo, tên thương hiệu, slogan và mọi chữ trong video được ghép ở bước hậu kỳ từ tệp và câu chữ của khách; không để AI tự vẽ.", "",
         "## Khách nói đã có sẵn", _dong("Đã có", tl.get("da_co")), "",
         "## Việc dùng AI", _dong("Khách chọn", tl.get("ai")), "",
         "## Quyền sử dụng",
@@ -271,6 +279,11 @@ def cac_tep(nd, ban_chot, quyet_dinh, tt, la_ban_cu, ten_studio="B PRODUCTIONS")
                 ("ngon_ngu", "Ngôn ngữ trong video đúng yêu cầu", "Nghe và đọc toàn bộ chữ, lời thoại"),
                 ("giong", "Giọng đọc đúng lựa chọn", "Nghe đối chiếu"),
                 ("hanh_dong", "Cuối video dẫn người xem tới đúng hành động", "Xem đoạn kết"),
+                ("logo", "Logo xuất hiện đúng vị trí khách chọn, đúng tệp khách gửi, không méo, không bị AI vẽ lại", "Xem toàn bộ video, đối chiếu tệp logo trong INPUT"),
+                ("thuong_hieu", "Tên thương hiệu trong video đúng từng ký tự", "So từng ký tự với câu trả lời"),
+                ("diem_manh", "Video thể hiện được từng điểm mạnh khách nêu", "Đối chiếu từng điểm mạnh với cảnh trong video"),
+                ("chung_minh", "Điều chứng minh chất lượng nêu đúng như khách cung cấp, không thêm chứng nhận hay số liệu", "So với câu trả lời và tài liệu khách gửi"),
+                ("nhac", "Nhạc nền đúng không khí khách chọn, một bản xuyên suốt, không lấn giọng đọc", "Nghe toàn bộ video"),
                 ("hien_dung", "Thông tin phải ghi trong video hiện đúng từng ký tự", "So từng ký tự với câu trả lời"),
                 ("giu_nguyen", "Câu chữ khách yêu cầu giữ nguyên được giữ nguyên", "So từng chữ"),
                 ("can_tranh", "Không có điều khách yêu cầu tránh", "Xem toàn bộ video"),

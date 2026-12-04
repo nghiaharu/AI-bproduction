@@ -71,7 +71,7 @@
   // Tải từ điển; không tải được thì trang vẫn chạy bằng tiếng Việt.
   window.BP_CHO_DICH = new Promise(xong => {
     const s = document.createElement("script");
-    s.src = "/tu-dien.js?v=cb7519f7fc";
+    s.src = "/tu-dien.js?v=c7accb7e23";
     s.onload = () => { const d = window.BP_TU_DIEN || {}; T = d.T || {}; P = (d.P || []).map(([r, ja, en]) => [new RegExp(r), ja, en]); xong(true); };
     s.onerror = () => xong(false);
     document.head.append(s);

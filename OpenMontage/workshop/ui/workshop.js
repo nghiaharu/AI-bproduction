@@ -6,7 +6,7 @@ const icons = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   library: '<rect x="4" y="7" width="16" height="13" rx="2"/><path d="M8 3h8m-8 10 3 3 4-5 3 4"/><circle cx="8.5" cy="11.5" r=".7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  settings: '<path d="M12 8v8M4 8h16M4 16h16"/><circle cx="8" cy="8" r="2" fill="#171a1f"/><circle cx="16" cy="16" r="2" fill="#171a1f"/>',
+  settings: '<path d="M12 8v8M4 8h16M4 16h16"/><circle cx="8" cy="8" r="2" fill="currentColor"/><circle cx="16" cy="16" r="2" fill="currentColor"/>',
   upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
   download: '<path d="M12 4v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   arrow: '<path d="M6 18 18 6M8 6h10v10"/>',
@@ -33,12 +33,13 @@ const sidebar = selector("#sidebar");
 const state = {
   projects: [], project: null, connection: null,
   panel: "storyboard", shot: null, scene: "all", viewer: "film", take: null, release: null,
-  busy: false, ready: false, muted: false, load: 0, poll: 0, tray: 0,
+  busy: false, ready: false, muted: false, load: 0, poll: 0, tray: 0, brandOpen: null, boxes: {},
 };
 const roles = {
   character: ["Character sheet", ".jpg,.jpeg,.png,.webp"], location: ["Bối cảnh", ".jpg,.jpeg,.png,.webp"],
   prop: ["Đạo cụ", ".jpg,.jpeg,.png,.webp"], frame: ["Ảnh khung hình", ".jpg,.jpeg,.png,.webp"],
-  reference: ["Ảnh tham chiếu", ".jpg,.jpeg,.png,.webp"], script: ["Kịch bản", ".docx,.txt"],
+  reference: ["Ảnh tham chiếu", ".jpg,.jpeg,.png,.webp"], logo: ["Logo thương hiệu", ".png,.jpg,.jpeg,.webp"],
+  script: ["Kịch bản", ".docx,.txt"],
   music: ["Nhạc nền", ".mp3,.wav,.m4a,.aac,.ogg,.flac"],
   voice: ["Lời thoại / lời dẫn", ".mp3,.wav,.m4a,.aac,.ogg,.flac"],
   sfx: ["Hiệu ứng / tiếng động", ".mp3,.wav,.m4a,.aac,.ogg,.flac"],
@@ -66,6 +67,8 @@ const transitions = {
 const trackRoles = {speech:"Lời thoại / lời dẫn", music:"Nhạc nền", sfx:"Hiệu ứng / tiếng động"};
 const subtitleLanguages = {vi:"Tiếng Việt", en:"Tiếng Anh", ja:"Tiếng Nhật"};
 const gainDefaults = {speech:100, music:18, sfx:65};
+const corners = {"top-right":"Trên, bên phải", "top-left":"Trên, bên trái", "bottom-right":"Dưới, bên phải", "bottom-left":"Dưới, bên trái"};
+const noMusicAnswer = "Không cần nhạc nền";
 
 function urlMedia(id, path) {
   if (!path) return "";
@@ -93,6 +96,29 @@ function selectShot() {
   return shots.find(s => s.id === state.shot) || shots.find(s => !s.omitted) || shots[0];
 }
 function imageRef(id) { return state.project.library.find(a => a.id === id && a.kind === "image"); }
+// Thương hiệu của phim khách: tệp logo, vị trí logo đang áp dụng và nhạc nền.
+function brandStatus(p) {
+  const b = p.branding || {};
+  const profile = p.brand || {};
+  const sounds = new Set(p.library.filter(a => a.kind === "audio").map(a => a.id));
+  return {
+    b, profile, customer: Boolean(p.brand), logo: p.library.filter(a => a.role === "logo").at(-1),
+    wantsLogo: Boolean(b.watermark || b.endCard),
+    noMusic: profile.music === noMusicAnswer || /^no music/i.test(p.musicBrief || ""),
+    hasMusic: (p.audioMix?.tracks || []).some(t => t.role === "music" && t.volume > 0 && sounds.has(t.asset)),
+  };
+}
+// Yêu cầu của khách đối chiếu với storyboard: mỗi mục nằm ở góc quay nào. Góc đã bỏ khỏi bản dựng không được tính.
+function coverageStatus(p) {
+  const live = new Set(p.shots.filter(s => !s.omitted).map(s => s.id));
+  const items = (p.coverage || []).map(item => ({...item, shots: (item.shots || []).filter(id => live.has(id))}));
+  const planned = live.size > 0;
+  return {items, planned, missing: planned ? items.filter(item => !item.shots.length) : []};
+}
+function logoPlacement(b) {
+  return [b.watermark ? `góc màn hình (${(corners[b.corner] || corners["top-right"]).toLowerCase()})` : "", b.endCard ? `màn hình kết ${fmtShort(b.endCardSeconds)}` : ""]
+    .filter(Boolean).join(" và ");
+}
 function working() { return state.busy || state.project?.job?.state === "running"; }
 
 async function api(path, options = {}) {
@@ -141,7 +167,7 @@ function toast(message, error = false) {
 function topbar() {
   const current = state.project?.title;
   selector("#topbar").innerHTML = `<div class="top-left">
-      <a class="brand" href="/workshop" aria-label="Xưởng Dựng Phim"><span class="brand-icon">${icon("clapper")}</span>Xưởng Dựng</a>
+      <a class="brand" href="/workshop" aria-label="B PRODUCTIONS, Xưởng dựng phim"><img class="brand-logo" src="/workshop/static/brand/logo-chu-den-nho.webp" width="240" height="162" alt="B PRODUCTIONS"><span class="brand-product">Xưởng dựng phim</span></a>
       <div class="crumbs"><span>Dự án</span>${current ? `<span>/</span><span class="current">${escape(current)}</span>` : ""}</div>
     </div>
     <div class="top-right"><span class="local-indicator"><span class="live-dot${state.connection?.media === false ? " dim" : ""}"></span>Máy chủ</span>
@@ -260,6 +286,7 @@ function inspectorView(p, s) {
   const hasPredecessor = before.indexOf(s) > 0;
   const timing = p.timeline?.entries.find(e => e.id === s.id);
   const incoming = s.transition || {kind:"cut",seconds:0};
+  const owed = s.omitted ? [] : (p.coverage || []).filter(item => (item.shots || []).includes(s.id));
   function menu(text, action, value = "") {
     return `<button type="button" data-action="${action}" data-value="${value}" ${dis ? "disabled" : ""}>${text}</button>`;
   }
@@ -269,6 +296,8 @@ function inspectorView(p, s) {
     </div>
     <h2>${escape(s.title)}</h2>
     <p class="inspector-copy">${escape(s.picture || scene?.title || "Góc quay trong storyboard")}</p>
+    ${owed.length ? `<div class="inspector-block"><span class="section-label">Yêu cầu của khách ở góc này</span>
+      <ul class="owed">${owed.map(item => `<li><span class="req-id">${escape(item.id)}</span><span>${escape(item.how || item.text)}</span></li>`).join("")}</ul></div>` : ""}
     <div class="inspector-block"><span class="section-label">Kiểm khi duyệt</span>
       <p>${escape(s.check || "Kiểm tra khung hình, chuyển động và tiếng ở điểm vào và ra.")}</p></div>
     ${s.dialogue ? `<div class="inspector-block"><span class="section-label">Lời thoại</span><p>${escape(s.dialogue)}</p></div>` : ""}
@@ -326,16 +355,125 @@ function catalog(p) {
   return `<section class="panel catalog"><header class="section-head"><h2>Thư viện dự án <small>${p.library.length} tệp</small></h2>
     ${button("Nhập tệp", "upload", {glyph:"upload",small:true,disabled:working()})}</header>
     ${p.library.length ? `<div class="grid">${p.library.map(a => `<article class="media-card">
-      <button type="button" class="media-art" data-action="asset-view" data-value="${a.id}" aria-label="Mở ${escape(a.name)}">
+      <button type="button" class="media-art${a.role === "logo" ? " logo-art" : ""}" data-action="asset-view" data-value="${a.id}" aria-label="Mở ${escape(a.name)}">
       ${a.kind === "image" ? imageArt(a.path) : icon("text")}</button>
       <div class="card-body"><strong title="${escape(a.name)}">${escape(a.name)}</strong><small>${escape(roles[a.role]?.[0])}</small></div>
-    </article>`).join("")}</div>` : '<p class="timeline-empty">Bạn có thể nhập character sheet, bối cảnh, đạo cụ, kịch bản, nhạc và phụ đề.</p>'}</section>`;
+    </article>`).join("")}</div>` : '<p class="timeline-empty">Bạn có thể nhập ảnh sản phẩm, logo, character sheet, bối cảnh, kịch bản, nhạc và phụ đề.</p>'}</section>`;
+}
+
+function brandNotice(p) {
+  const s = brandStatus(p);
+  if (!s.customer && !s.logo) return "";
+  let notes = "";
+  if (s.wantsLogo && !s.logo) {
+    notes += `<div class="notice warning"><div class="notice-line">
+      <div><strong>Chưa có tệp logo của khách</strong><p>${s.b.customerChoice ? `Khách chọn: ${escape(s.b.customerChoice)}. ` : ""}Bản xuất chưa có logo cho tới khi nhập tệp logo. Tệp PNG nền trong suốt là tốt nhất.</p></div>
+      <div class="actions">${button("Nhập logo", "upload-logo", {glyph:"upload",kind:"secondary",small:true,disabled:working()})}</div>
+    </div></div>`;
+  }
+  if (p.shots.length && !s.noMusic && !s.hasMusic) {
+    const wish = s.profile.music && !s.profile.music.includes("tư vấn") ? `Khách chọn: ${escape(s.profile.music)}. ` : "";
+    notes += `<div class="notice"><div class="notice-line">
+      <div><strong>Phim chưa có nhạc nền</strong><p>${wish}Nhập một bản nhạc theo định hướng ở mục Âm thanh. Nhạc chạy liền suốt phim và nhỏ dần ở cuối.</p></div>
+      <div class="actions">${button("Nhập nhạc", "upload-music", {glyph:"upload",small:true,disabled:working()})}</div>
+    </div></div>`;
+  }
+  return notes;
+}
+
+function coverageBox(p) {
+  const c = coverageStatus(p);
+  if (!c.items.length) return "";
+  const chip = !c.planned ? '<span class="chip pending">Chờ storyboard</span>'
+    : c.missing.length ? `<span class="chip alert">${c.missing.length} mục chưa thể hiện</span>` : `<span class="chip ok">Đủ ${c.items.length} mục</span>`;
+  return `<details class="panel brand-box coverage-box" data-box="coverage" ${(state.boxes.coverage ?? true) ? "open" : ""}>
+    <summary>Yêu cầu của khách trong phim <span class="brand-status">${chip}</span></summary>
+    <ul class="coverage-list">${c.items.map(item => `<li class="${c.planned && !item.shots.length ? "missing" : ""}">
+      <span class="req-id">${escape(item.id)}</span>
+      <div class="req-text"><span class="req-kind">${escape(item.label || "")}</span><strong>${escape(item.text)}</strong>
+        ${item.how ? `<p>${escape(item.how)}</p>` : ""}
+        ${item.post ? '<p class="hint">Chữ này do người dựng thêm sau khi xuất phim. Câu chữ nằm ở mục Chữ ghép và gợi ý khi đăng.</p>' : ""}</div>
+      <div class="req-shots">${item.shots.length ? item.shots.map(id => `<button type="button" class="shot-link" data-action="shot" data-value="${escape(id)}" title="Mở góc ${escape(id)}">${escape(id)}</button>`).join("")
+        : c.planned ? '<span class="chip alert">Chưa thể hiện</span>' : ""}</div>
+    </li>`).join("")}</ul>
+    <p class="hint">${c.planned ? "Storyboard báo mỗi yêu cầu nằm ở góc quay nào. Bấm mã góc để mở góc đó và kiểm lại trước khi duyệt."
+      : "Khi lập storyboard, AI phải cho biết từng mục nằm ở góc quay nào. Mục chưa thể hiện sẽ được đánh dấu tại đây."}</p>
+  </details>`;
+}
+
+function postingBox(p) {
+  const pub = p.publishing;
+  if (!pub) return "";
+  const lines = (p.posting || "").split("\n").map(line => line.trim()).filter(Boolean);
+  const rows = lines.map(line => {
+    const cut = line.indexOf(":");
+    return cut > 0 && cut <= 40 ? `<div class="wide"><dt>${escape(line.slice(0, cut))}</dt><dd>${escape(line.slice(cut + 1).trim())}</dd></div>`
+      : `<div class="wide"><dd class="plain">${escape(line)}</dd></div>`;
+  }).join("");
+  const places = p.brand?.platforms ? `Khách đăng ở: ${escape(p.brand.platforms)}. ` : "";
+  return `<details class="panel brand-box posting-box" data-box="posting" ${(state.boxes.posting ?? lines.length > 0) ? "open" : ""}>
+    <summary>Chữ ghép và gợi ý khi đăng <span class="brand-status">${lines.length ? "" : '<span class="chip pending">Chờ storyboard</span>'}</span></summary>
+    <p class="hint">${places}Phim này làm theo nguyên tắc của ${escape(pub.title)}.</p>
+    ${lines.length ? `<dl class="brand-grid">${rows}</dl>
+      <div class="actions">${button("Sao chép", "copy-posting", {small:true})}</div>`
+      : `<p class="hint">${p.shots.length ? "Storyboard này chưa có phần chữ ghép và gợi ý khi đăng. Lập lại storyboard để có."
+        : "Storyboard sẽ viết sẵn chữ cần ghép ở hậu kỳ, caption hoặc tiêu đề, từ khóa và ảnh bìa cho nơi đăng này."}</p>`}
+    <div class="reminders"><strong>Nhắc khi đăng</strong><ul>${pub.reminders.map(text => `<li>${escape(text)}</li>`).join("")}</ul></div>
+  </details>`;
+}
+
+function brandBox(p) {
+  const s = brandStatus(p);
+  if (!s.customer && !s.logo && !p.musicBrief) return "";
+  const f = s.profile;
+  const row = (label, value, wide = false) => value ? `<div class="${wide ? "wide" : ""}"><dt>${label}</dt><dd>${escape(value)}</dd></div>` : "";
+  const list = (label, value) => value ? `<div class="wide"><dt>${label}</dt><ul>${value.split(" / ").map(item => `<li>${escape(item)}</li>`).join("")}</ul></div>` : "";
+  const swatches = s.logo?.colours?.length ? `<span class="swatches" title="Màu đo từ tệp logo">${s.logo.colours.map(c =>
+    /^#[0-9A-F]{6}$/i.test(c) ? `<i class="swatch" style="background:${c}"></i>` : "").join("")}</span>` : "";
+  const reference = f.musicReference ? `<div><dt>Nhạc tham khảo của khách</dt><dd>${/^https?:\/\//i.test(f.musicReference)
+    ? `<a class="quote-source" href="${escape(f.musicReference)}" target="_blank" rel="noopener noreferrer">${escape(f.musicReference)}</a>`
+    : escape(f.musicReference)}</dd></div>` : "";
+  const placement = s.wantsLogo ? `Ghép ở ${logoPlacement(s.b)}` : "Không đưa logo vào phim";
+  const chips = (s.logo ? '<span class="chip ok">Đã có logo</span>' : s.wantsLogo ? '<span class="chip alert">Thiếu logo</span>' : '<span class="chip muted">Không dùng logo</span>')
+    + (s.noMusic ? '<span class="chip muted">Không dùng nhạc</span>' : s.hasMusic ? '<span class="chip ok">Đã có nhạc</span>' : '<span class="chip pending">Chưa có nhạc</span>');
+  return `<details class="panel brand-box" ${(state.brandOpen ?? s.customer) ? "open" : ""}>
+    <summary>Thương hiệu, chất lượng sản phẩm và nhạc <span class="brand-status">${chips}</span></summary>
+    <dl class="brand-grid">
+      ${row("Sản phẩm, dịch vụ hoặc chủ đề", f.product)}${row("Tên thương hiệu ghi trong phim", f.brandName)}
+      ${list("Điểm mạnh cần thể hiện, mỗi ý một góc quay", f.strengths)}
+      ${row("Điều chứng minh chất lượng", f.proof, !f.proofDetail)}${row("Chi tiết chứng minh", f.proofDetail, !f.proof)}
+      ${row("Điểm nhấn", f.highlights, !f.callToAction)}${row("Kêu gọi hành động", f.callToAction, !f.highlights)}
+      <div><dt>Logo trong phim</dt><dd>${escape(placement)}${s.b.customerChoice ? `<br><span class="hint">Khách chọn: ${escape(s.b.customerChoice)}</span>` : ""}</dd></div>
+      <div><dt>Tệp logo</dt><dd>${s.logo ? escape(s.logo.name) + swatches : "Chưa có"}</dd></div>
+      ${row("Slogan hoặc câu chốt", f.slogan, !f.colours)}${row("Màu thương hiệu", f.colours, !f.slogan)}
+      ${row("Nhạc khách chọn", f.music, !f.musicReference)}${reference}
+      ${p.musicBrief ? `<div class="wide"><dt>Định hướng nhạc nền từ storyboard</dt><dd class="plain">${escape(p.musicBrief)}</dd></div>` : ""}
+    </dl>
+    <p class="hint">AI không vẽ logo và chữ. Tệp logo của khách được ghép vào phim ở bước Xuất phim, nên logo luôn đúng nét và đúng màu.</p>
+    <div class="actions">${button(s.logo ? "Đổi logo" : "Nhập logo", "upload-logo", {glyph:"upload",small:true,disabled:working()})}
+      ${s.noMusic ? "" : button("Nhập nhạc", "upload-music", {glyph:"upload",small:true,disabled:working()})}</div>
+  </details>`;
+}
+
+function musicDirection(p) {
+  const s = brandStatus(p);
+  if (!p.musicBrief && !s.profile.music) return "";
+  return `<section class="panel catalog music-brief">
+    <header class="section-head"><h2>Định hướng nhạc nền</h2>
+      ${s.noMusic ? '<span class="chip muted">Khách không dùng nhạc nền</span>' : button("Nhập nhạc", "upload-music", {glyph:"upload",small:true,disabled:working()})}</header>
+    <dl class="brand-grid">
+      ${s.profile.music ? `<div><dt>Khách chọn</dt><dd>${escape(s.profile.music)}</dd></div>` : ""}
+      ${s.profile.musicReference ? `<div><dt>Nhạc tham khảo của khách</dt><dd>${escape(s.profile.musicReference)}</dd></div>` : ""}
+      ${p.musicBrief ? `<div class="wide"><dt>Định hướng từ storyboard</dt><dd class="plain">${escape(p.musicBrief)}</dd></div>` : ""}
+    </dl>
+    ${s.noMusic ? "" : '<p class="hint">Dùng một bản nhạc chạy liền suốt phim. Các clip AI được yêu cầu không tự chèn nhạc, nên nhạc không đứt ở chỗ cắt cảnh. Khi phim có màn hình kết, nhạc chạy tiếp dưới logo rồi nhỏ dần.</p>'}
+  </section>`;
 }
 
 function audioView(p) {
   const mix = audioMix();
   const files = p.library.filter(a => a.kind === "audio");
-  return `<section class="panel catalog">
+  return `${musicDirection(p)}<section class="panel catalog">
     <header class="section-head"><h2>Phối âm thanh</h2><div class="actions">
       ${button("Thiết lập phối", "mix-settings", {glyph:"settings",small:true,disabled:working()})}
       ${button("Thêm lớp", "new-track", {glyph:"plus",small:true,kind:"secondary",disabled:working() || !files.length})}
@@ -369,6 +507,7 @@ function exportCatalog(p) {
     ${p.exports.length ? `<div class="grid">${p.exports.slice().reverse().map(a => `<article class="media-card">
       <button type="button" class="media-art" data-action="watch-export" data-value="${a.id}" aria-label="Xem ${escape(a.label)}">${imageArt(a.poster)}</button>
       <div class="card-body"><strong title="${escape(a.label)}">${escape(a.label)}</strong><small>MP4 · ${fmtTime(a.seconds)} · ${a.height && a.width ? Math.min(a.height,a.width) : 720}p${a.subtitleBurned ? " · Phụ đề trên hình" : ""}</small>
+      ${a.branding?.missing ? '<span class="chip alert">Thiếu logo</span>' : a.branding ? `<span class="chip ok" title="${[a.branding.watermark ? "Logo ở góc màn hình" : "", a.branding.endCard ? "Màn hình kết có logo" : ""].filter(Boolean).join(", ")}">Có logo</span>` : ""}
       <div class="actions">${button("Xem", "watch-export", {small:true,value:a.id,glyph:"play"})}
       <a class="btn ghost small" href="${urlMedia(p.id,a.path)}" download="${escape(a.label)}.mp4">${icon("download")}Tải MP4</a>
       ${a.srt ? `<a class="btn ghost small" href="${urlMedia(p.id,a.srt)}" download>Tải SRT</a>` : ""}
@@ -377,7 +516,7 @@ function exportCatalog(p) {
 
 function emptyBoard(p) {
   if (!p) {
-    return `<section class="panel empty-board">${icon("clapper")}<h2>Phim của bạn bắt đầu ở đây</h2>
+    return `<section class="panel empty-board"><span class="ma-vach" aria-hidden="true"></span><h2>Phim của bạn bắt đầu ở đây</h2>
       <p>Bắt đầu từ kịch bản, ảnh tham chiếu hoặc vài đoạn phim có sẵn.</p>
       <div class="actions">${button("Tạo dự án", "new-project", {glyph:"plus",kind:"primary"})}</div></section>`;
   }
@@ -395,8 +534,11 @@ function emptyBoard(p) {
 function stageActions(p) {
   if (!p.shots.length || p.mode !== "ai") return "";
   if (!p.approved) {
-    return `<div class="notice"><div class="notice-line">
-      <div><strong>Storyboard chờ duyệt</strong><p>Xem góc quay, ảnh neo và tiêu chí kiểm tra trước khi tạo clip.</p></div>
+    const open = coverageStatus(p).missing;
+    return `<div class="notice${open.length ? " warning" : ""}"><div class="notice-line">
+      <div><strong>Storyboard chờ duyệt</strong><p>${open.length
+        ? `Còn ${open.length} yêu cầu của khách chưa thể hiện: ${escape(open.map(item => item.id).join(", "))}. Sửa góc quay hoặc lập lại trước khi duyệt.`
+        : "Xem góc quay, ảnh neo và tiêu chí kiểm tra trước khi tạo clip."}</p></div>
       <div class="actions">${p.shots.some(s => s.takes.length) ? "" : button("Lập lại", "plan", {small:true,kind:"ghost",disabled:working()})}
       ${button("Duyệt storyboard", "approve", {glyph:"check",kind:"secondary",small:true,disabled:working()})}</div>
     </div></div>`;
@@ -488,10 +630,10 @@ function render(preserve = false) {
   let body;
   if (state.panel === "library") body = catalog(p);
   else if (state.panel === "audio") body = audioView(p);
-  else if (state.panel === "exports") body = exportCatalog(p);
-  else if (s) body = stageActions(p) + `<div class="stage">${playerView(p,s)}${inspectorView(p,s)}</div>${timeline(p,s)}${briefBox(p)}`;
+  else if (state.panel === "exports") body = brandNotice(p) + exportCatalog(p) + postingBox(p);
+  else if (s) body = stageActions(p) + brandNotice(p) + `<div class="stage">${playerView(p,s)}${inspectorView(p,s)}</div>${timeline(p,s)}${coverageBox(p)}${brandBox(p)}${postingBox(p)}${briefBox(p)}`;
   else if (state.viewer === "film" && p.exports.length) body = playerView(p, null);
-  else body = emptyBoard(p) + briefBox(p);
+  else body = brandNotice(p) + emptyBoard(p) + coverageBox(p) + brandBox(p) + postingBox(p) + briefBox(p);
   const invalid = p.timeline?.issues.length > 0 ? `<div class="notice warning"><strong>Cần chỉnh lại chuyển cảnh</strong><p>${escape(p.timeline.issues[0])}</p></div>` : "";
   main.innerHTML = projectHead(p) + jobView(p) + invalid + body;
   const strip = selector("#filmstrip");
@@ -626,8 +768,9 @@ function newDialog() {
 }
 function planDialog() {
   showDialog("Lập storyboard với AI", `
-    ${textarea("Brief sản xuất","brief",state.project.brief,"required minlength=3 maxlength=22000 rows=8")}
-    <p class="hint">Dùng model AI chọn trong Kết nối và cài đặt (Gemini, Claude hoặc OpenAI qua API). Brief, kịch bản đã nhập và tối đa 8 ảnh đầu trong thư viện được dùng để lập storyboard. Bước này chưa gọi Vertex tạo media.</p>`,
+    ${textarea(state.project.brand ? "Đề bài sản xuất" : "Brief sản xuất","brief",state.project.brief,`required minlength=3 maxlength=22000 rows=${state.project.brand ? 18 : 8}`)}
+    <p class="hint">Dùng model AI chọn trong Kết nối và cài đặt (Gemini, Claude hoặc OpenAI qua API). Brief, kịch bản đã nhập và tối đa 8 ảnh đầu trong thư viện được dùng để lập storyboard. Bước này chưa gọi Vertex tạo media.</p>
+    ${state.project.brand ? '<p class="hint">Phim của khách: đề bài liệt kê từng yêu cầu (R1, R2…), mạch phim theo giây và nguyên tắc theo nơi đăng. Storyboard phải báo mỗi yêu cầu nằm ở góc quay nào và viết sẵn chữ ghép, caption, từ khóa. Logo không gửi cho AI, tệp logo được ghép ở bước Xuất phim.</p>' : ""}`,
     `${cancelButton()}${submitButton("Lập storyboard")}`, "plan");
 }
 function uploadDialog(role) {
@@ -643,6 +786,7 @@ function uploadDialog(role) {
   const roleSelect = selector("select[name=role]", modal);
   const message = {
     character:"Dùng ảnh duyệt thiết kế nhân vật. Bạn có thể chọn ảnh này làm tham chiếu tạo khung đầu.",
+    logo:"Tệp logo được ghép vào phim ở bước Xuất phim: góc màn hình, màn hình kết, hoặc cả hai. PNG nền trong suốt là tốt nhất. AI không vẽ lại logo.",
     frame:"Dùng ảnh đúng bố cục làm khung mở hoặc kết của góc quay.", footage:"Mỗi clip tạo một góc quay theo thứ tự tệp đã chọn.",
     take:"Clip nhập sẽ xuất hiện để xem và chọn. Take đang dùng được giữ cho đến khi bạn đổi lựa chọn.",
     music:"Dùng mục Âm thanh để chọn mốc vào, mức tiếng và thời gian fade của nhạc.",
@@ -660,7 +804,7 @@ function uploadDialog(role) {
   onChange();
 }
 function shotDialog(shot = null) {
-  const imgs = state.project.library.filter(a => a.kind === "image");
+  const imgs = state.project.library.filter(a => a.kind === "image" && a.role !== "logo");      // logo chỉ ghép ở bước xuất
   const options = [["","Chưa gán"], ...imgs.map(a => [a.id,a.name])];
   const refs = shot?.references || [];
   const fieldRows = Object.entries(textFields).map(([key,label]) =>
@@ -786,7 +930,7 @@ function trackDialog(id, track = null) {
     </div>
     <div class="field-row">
       ${input("Fade vào (giây)","fadeIn",track?.fadeIn ?? 0,"min=0 max=15 step=.001 required","number")}
-      ${input("Fade ra (giây)","fadeOut",track?.fadeOut ?? 0,"min=0 max=15 step=.001 required","number")}
+      ${input("Fade ra (giây)","fadeOut",track?.fadeOut ?? (role === "music" ? 1.5 : 0),"min=0 max=15 step=.001 required","number")}
     </div>
     ${checkbox("Lặp đến cuối bản xuất","loop",track?.loop ?? role === "music")}`,
     `${track ? button("Bỏ lớp","remove-track",{kind:"ghost danger",value:track.id}) : cancelButton()}
@@ -796,6 +940,7 @@ function trackDialog(id, track = null) {
       const suggested = roleFor(files.find(a => a.id === target.value));
       selector("[name=role]",modal).value = suggested;
       selector("[name=volume]",modal).value = gainDefaults[suggested];
+      selector("[name=fadeOut]",modal).value = suggested === "music" ? 1.5 : 0;
       selector("[name=loop]",modal).checked = suggested === "music";
     });
   }
@@ -826,8 +971,18 @@ function exportDialog() {
     const entry = state.project.timeline?.entries.find(t => t.id === s.id);
     if (i !== active.length - 1) stops.push([s.id, `${fmtTime(entry ? entry.end / 24 : position, true)} · ${s.id} · ${s.title}`]);
   });
+  const s = brandStatus(state.project);
+  const logoOptions = s.logo ? `<fieldset class="option-group"><legend>Logo thương hiệu</legend>
+      <input type="hidden" name="has_logo" value="1">
+      ${checkbox("Logo ở góc màn hình suốt phim","watermark",s.b.watermark)}
+      ${checkbox(`Màn hình kết có logo, thêm ${fmtShort(s.b.endCardSeconds)} vào cuối phim`,"endCard",s.b.endCard)}
+      ${select("Góc đặt logo","corner",Object.entries(corners),s.b.corner)}
+      <p class="hint">${s.b.customerChoice ? `Khách chọn: ${escape(s.b.customerChoice)}. ` : ""}Dùng tệp ${escape(s.logo.name)}.${s.profile.slogan ? ` Màn hình kết ghi thêm câu “${escape(s.profile.slogan)}”.` : ""}</p>
+    </fieldset>`
+    : s.customer && s.wantsLogo ? `<p class="hint attention">Dự án chưa có tệp logo, nên bản xuất này chưa có logo.${s.b.customerChoice ? ` Khách chọn: ${escape(s.b.customerChoice)}.` : ""} Nhập tệp logo ở Nhập tệp, loại Logo thương hiệu.</p>` : "";
   showDialog("Xuất phim", `${input("Tên bản xuất","label","Bản phim","maxlength=140 required")}
     ${select("Điểm kết thúc","last",stops,"")}
+    ${logoOptions}
     <p class="hint">MP4 H.264 · 720p · 24 fps · âm thanh stereo. Bản xuất áp dụng chuyển cảnh và các lớp tiếng đã đặt. Kiểm tra lại mốc âm thanh rời và SRT nếu vừa đổi thứ tự hoặc chuyển cảnh.</p>`,
     `${cancelButton()}${submitButton("Xuất MP4")}`,"export");
 }
@@ -960,7 +1115,8 @@ async function runForm(form, command) {
     await startJob("/generate", {kind:picked.kind,shot:picked.shot || null,revision:Number(picked.revision),
       cloud_project:picked.cloud_project,confirm:true});
   } else if (name === "export") {
-    await startJob("/export", {label:picked.label,last:picked.last || null});
+    const logo = picked.has_logo ? {watermark:data.has("watermark"),endCard:data.has("endCard"),corner:picked.corner} : {};
+    await startJob("/export", {label:picked.label,last:picked.last || null,...logo});
   } else if (name === "auto-captions") {
     await startJob("/captions", {language:picked.language,source:picked.source});
   } else if (name === "settings" || name === "vertex-settings") {
@@ -997,9 +1153,20 @@ const actions = {
   },
   "plan": planDialog,
   "approve": async () => { await mutate("/approve"); toast("Đã duyệt storyboard"); },
+  "copy-posting": async () => {
+    const text = state.project?.posting || "";
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Đã sao chép");
+    } catch {
+      toast("Trình duyệt không cho sao chép tự động. Hãy bôi đen và sao chép bằng tay.", true);
+    }
+  },
   "upload": () => uploadDialog(),
   "upload-video": () => uploadDialog("footage"),
   "upload-audio": () => uploadDialog("audio"),
+  "upload-logo": () => uploadDialog("logo"),
+  "upload-music": () => uploadDialog("music"),
   "upload-take": () => uploadDialog("take"),
   "asset-view": previewAsset,
   "add-shot": () => shotDialog(),
@@ -1117,6 +1284,13 @@ document.addEventListener("submit", async event => {
     if (state.project) render(true);
   }
 });
+
+document.addEventListener("toggle", event => {
+  const box = event.target;
+  if (!box.classList?.contains("brand-box")) return;
+  if (box.dataset.box) state.boxes[box.dataset.box] = box.open;
+  else state.brandOpen = box.open;
+}, true);
 
 function routeId() {
   const match = /^\/workshop\/p\/([^/]+)$/.exec(location.pathname);

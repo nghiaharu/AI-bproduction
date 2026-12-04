@@ -79,7 +79,7 @@ with sync_playwright() as p:
     expect(page.locator('#khu-phieu')).to_be_hidden()
     expect(page.locator('#the-cau-hoi')).to_have_attribute('aria-selected', 'true')
     expect(page.locator('#sc-dang-dung')).to_have_text('Khách đang thấy bản gốc, chưa sửa lần nào.')
-    expect(page.locator('.sc-cau')).to_have_count(20)
+    expect(page.locator('.sc-cau')).to_have_count(len(next(l for l in goc['loai'] if l['id'] == goc['bo_mac_dinh'])['cau']))   # đủ câu của loại đang mở
     page.locator('#the-phieu').focus(); page.keyboard.press('ArrowRight')
     expect(page.locator('#the-cau-hoi')).to_be_focused()
     page.locator('#sc-loai').select_option('su-kien')

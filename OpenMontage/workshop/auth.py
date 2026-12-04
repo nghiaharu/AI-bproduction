@@ -6,6 +6,8 @@ Set XDP_COOKIE_SECURE=1 when the site is served over HTTPS.
 
 from __future__ import annotations
 
+import base64
+import functools
 import hashlib
 import hmac
 import html
@@ -13,6 +15,7 @@ import os
 import secrets
 import threading
 import time
+from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Request
@@ -27,6 +30,8 @@ WINDOW, MAX_FAILURES = 15 * 60, 8
 OPEN_PATHS = {"/workshop/login", "/workshop/api/health", "/workshop/intake"}
 _FAILURES: dict[str, list[float]] = {}
 _LOCK = threading.Lock()
+# Logo, fonts and barcode mark shared with the B Productions website.
+BRAND = Path(__file__).with_name("ui") / "brand"
 
 
 def password() -> str:
@@ -74,18 +79,69 @@ def _safe_next(target: str | None) -> str:
     return target if target and target.startswith("/") and not target.startswith("//") else "/workshop"
 
 
+@functools.lru_cache(maxsize=None)
+def _inline(name: str, mime: str) -> str:
+    """A brand file as a data: URL. The sign-in page carries its logo and fonts inside the page itself,
+    so nothing under /workshop/static has to be readable before sign-in."""
+    try:
+        return f"data:{mime};base64," + base64.b64encode((BRAND / name).read_bytes()).decode("ascii")
+    except OSError:
+        return ""
+
+
+# Same paper, stone and charcoal as the staff sign-in of the B Productions website (web/nhan-vien.css).
+LOGIN_STYLE = """
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:#f5f5f3;color:#202224;font:16px/1.6 "Inter","Segoe UI",Roboto,system-ui,Arial,sans-serif}
+header{min-height:92px;display:flex;align-items:center;padding:8px max(28px,calc((100vw - 1280px)/2));background:#fff;border-bottom:1px solid #e8e8e5}
+header img{display:block;width:112px;height:auto}
+header strong{font-size:1.25rem;letter-spacing:.04em}
+main{flex:1;display:grid;place-items:start center;padding:44px 20px 72px}
+form{width:min(460px,100%);padding:40px;background:#fff;border:1px solid #dededb;border-radius:12px}
+.mark{display:block;height:28px;width:50px;margin-bottom:26px;background:#111}
+h1{margin:0;font:800 2rem/1.12 "Inter Display","Inter","Segoe UI",sans-serif;letter-spacing:-.035em}
+.lead{margin:12px 0 30px;color:#65676b;font-size:.94rem;line-height:1.65}
+label{display:block;margin-bottom:10px;font-size:.875rem}
+input{font:inherit;width:100%;min-height:48px;padding:12px 14px;border:1px solid #a9abaa;border-radius:5px;color:#202224;background:#fff}
+button{font:inherit;font-weight:700;width:100%;min-height:52px;margin-top:22px;padding:14px 25px;border:1px solid #202224;border-radius:5px;background:#202224;color:#fff;cursor:pointer;transition:background .18s ease}
+button:hover{background:#111;border-color:#111}
+input:focus-visible,button:focus-visible{outline:3px solid #202224;outline-offset:3px}
+.err{margin:14px 0 0;color:#b3261e;font-weight:700;font-size:.94rem}
+@media (max-width:520px){form{padding:28px 22px}header{min-height:76px}header img{width:96px}}
+"""
+
+
+def _login_assets() -> tuple[str, str, str]:
+    """Font faces and barcode mark (CSS), logo (HTML) and page icon (HTML), each left out when its file is missing."""
+    faces = "".join(
+        f'@font-face{{font-family:"{family}";src:url("{data}") format("woff2");font-weight:{weight};font-display:swap}}'
+        for family, weight, name in (("Inter", 400, "fonts/Inter-Regular.woff2"), ("Inter", 700, "fonts/Inter-Bold.woff2"),
+                                     ("Inter Display", 800, "fonts/InterDisplay-ExtraBold.woff2"))
+        if (data := _inline(name, "font/woff2")))
+    if mark := _inline("ma-vach.svg", "image/svg+xml"):
+        faces += f'.mark{{-webkit-mask:url("{mark}") 0 0/100% 100% no-repeat;mask:url("{mark}") 0 0/100% 100% no-repeat}}'
+    logo = _inline("logo-chu-den-nho.webp", "image/webp")
+    logo = f'<img src="{logo}" width="240" height="162" alt="B PRODUCTIONS">' if logo else "<strong>B PRODUCTIONS</strong>"
+    icon = _inline("bieu-tuong.png", "image/png")
+    return faces, logo, f'<link rel="icon" href="{icon}" type="image/png">' if icon else ""
+
+
 def login_page(target: str, error: str = "") -> HTMLResponse:
-    message = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    message = f'<p class="err" role="alert">{html.escape(error)}</p>' if error else ""
+    faces, logo, icon = _login_assets()
     return HTMLResponse(f"""<!doctype html><html lang="vi"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Xưởng Dựng Phim · Đăng nhập</title>
-<style>body{{font-family:system-ui,sans-serif;background:#111;color:#eee;display:grid;place-items:center;min-height:100vh;margin:0}}
-form{{background:#1c1c1e;padding:32px;border-radius:14px;width:min(340px,90vw);display:grid;gap:14px}}
-input,button{{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #444;background:#111;color:#eee}}
-button{{background:#e8e8e8;color:#111;border:0;font-weight:600;cursor:pointer}}.err{{color:#ff8a80;margin:0}}h1{{margin:0;font-size:20px}}</style>
-</head><body><form method="post" action="/workshop/login"><h1>Xưởng Dựng Phim</h1>{message}
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow">
+<title>Đăng nhập | Xưởng dựng phim B PRODUCTIONS</title>{icon}
+<style>{faces}{LOGIN_STYLE}</style></head><body>
+<header>{logo}</header>
+<main><form method="post" action="/workshop/login"><span class="mark" aria-hidden="true"></span>
+<h1>Xưởng dựng phim</h1>
+<p class="lead">Đăng nhập để dựng phim từ hồ sơ khách đã duyệt: storyboard, clip, logo, nhạc và bản xuất.</p>
 <input type="hidden" name="next" value="{html.escape(target)}">
-<input type="password" name="password" placeholder="Mật khẩu" autocomplete="current-password" required autofocus>
-<button type="submit">Đăng nhập</button></form></body></html>""",
+<label for="mat-khau">Mật khẩu</label>
+<input type="password" id="mat-khau" name="password" autocomplete="current-password" required autofocus>
+{message}
+<button type="submit">Đăng nhập</button></form></main></body></html>""",
                         headers={"Cache-Control": "no-store"})
 
 

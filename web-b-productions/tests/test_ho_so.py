@@ -317,6 +317,83 @@ class HoSoTests(unittest.TestCase):
             self.assertEqual(self.post(ma2, 'quyet-dinh', **{**than, 'ma_duyet': 'ma-duyet-rieng-2026'}).status_code, 429)
 
     # ----- thư mục giai đoạn 01 (ZIP) -----
+    def test_brand_quality_and_music_reach_brief_and_package(self):
+        # Góp ý 03/12/2026: video ra thiếu logo, chưa nêu được chất lượng sản phẩm, nhạc chưa hợp. Phiếu hỏi thêm các ý này,
+        # và gói gửi Xưởng phải mang đủ: brief, tóm lược cho máy đọc, tệp logo ghi rõ vai trò.
+        r = self.client.post('/api/phieu', json={'dong_y_luu': True})
+        ma = r.json()['id']
+        logo = io.BytesIO()
+        Image.new('RGBA', (120, 60), (10, 90, 60, 0)).save(logo, format='PNG')
+        self.assertEqual(self.client.post(f'/api/phieu/{ma}/anh', files={'anh': ('tra sua.png', self.image('green'), 'image/png')}).status_code, 201)
+        self.assertEqual(self.client.post(f'/api/phieu/{ma}/anh', files={'anh': ('Logo Nắng Việt.png', logo.getvalue(), 'image/png')},
+                                          data={'vai_tro': 'logo'}).status_code, 201)
+        a = {**self.answers('mang-xa-hoi'), '50.san_pham': 'Trà sữa trân châu đường đen',
+             '50.diem_manh': 'Trân châu nấu mới mỗi ngày\nTrà ủ lạnh 8 tiếng', '50.chung_minh': ['Chứng nhận, kiểm định', 'Đánh giá của khách hàng'],
+             '50.chi_tiet': 'Hơn 2.000 đánh giá 5 sao', '49.logo': 'Cả hai vị trí', '49.ten_hien': 'NẮNG VIỆT', '49.slogan': 'Ngon từ hạt đầu tiên',
+             '49.mau': 'Xanh lá đậm và trắng', '51.khong_khi': 'Sôi động, trẻ trung', '51.tham_khao': 'https://www.tiktok.com/@nangviet/video/1'}
+        r = self.client.post(f'/api/phieu/{ma}/gui', json={'dong_y': True, 'tra_loi': a})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.approved(ma)
+        z, _ = self.zip(ma)
+        goc = ho_so.THU_MUC + '/'
+        names = [n[len(goc):] for n in z.namelist()]
+        anh = sorted(n for n in names if n.startswith('INPUT/FILE_GOC_CUA_KHACH/'))
+        self.assertEqual(len(anh), 2)
+        ten_logo = [n for n in anh if '_LOGO_' in n]
+        self.assertEqual(len(ten_logo), 1, anh)
+        self.assertRegex(ten_logo[0], r'^INPUT/FILE_GOC_CUA_KHACH/0[12]_LOGO_Logo_Nắng_Việt\.png$')
+        with Image.open(io.BytesIO(z.read(goc + ten_logo[0]))) as tep_logo:
+            self.assertEqual((tep_logo.mode, tep_logo.getpixel((0, 0))[3]), ('RGBA', 0))       # logo tới Xưởng còn nền trong suốt
+        snapshot = json.loads(z.read(goc + 'SNAPSHOT/snapshot.json'))
+        self.assertEqual(sorted(x.get('vai_tro', '') for x in snapshot['anh']), ['', 'logo'])
+        self.assertEqual(next(x['tep'] for x in snapshot['anh'] if x.get('vai_tro') == 'logo'), ten_logo[0].rsplit('/', 1)[1])
+        tl = snapshot['tom_luoc']
+        self.assertEqual((tl['san_pham'], tl['thuong_hieu'], tl['logo'], tl['slogan'], tl['mau_thuong_hieu'], tl['nhac']),
+                         ('Trà sữa trân châu đường đen', 'NẮNG VIỆT', 'Cả hai vị trí', 'Ngon từ hạt đầu tiên', 'Xanh lá đậm và trắng', 'Sôi động, trẻ trung'))
+        self.assertIn('Trân châu nấu mới mỗi ngày', tl['diem_manh'])
+        self.assertEqual((tl['kieu_video'], tl['nganh']), (a['11.kieu'][0], a['22.nganh']))      # kiểu video khách thích tới được Xưởng
+        self.assertEqual((tl['chung_minh'], tl['chung_minh_chi_tiet'], tl['nhac_tham_khao']),
+                         ('Chứng nhận, kiểm định, Đánh giá của khách hàng', 'Hơn 2.000 đánh giá 5 sao', 'https://www.tiktok.com/@nangviet/video/1'))
+        brief = z.read(goc + 'OUTPUT/FOLDER_THONG_TIN/03_BRIEF_CHUAN_HOA.md').decode()
+        for can in ('**Sản phẩm, dịch vụ hoặc chủ đề chính:** Trà sữa trân châu đường đen', '**Điểm mạnh cần thể hiện:** Trân châu nấu mới mỗi ngày / Trà ủ lạnh 8 tiếng',
+                    '**Điều chứng minh chất lượng:** Chứng nhận, kiểm định, Đánh giá của khách hàng', '**Chi tiết chứng minh:** Hơn 2.000 đánh giá 5 sao',
+                    '**Tệp logo gửi kèm phiếu:** Có', '**Vị trí logo trong video:** Cả hai vị trí', '**Tên thương hiệu ghi trong video:** NẮNG VIỆT',
+                    '**Slogan hoặc câu chốt:** Ngon từ hạt đầu tiên', '**Màu thương hiệu:** Xanh lá đậm và trắng', '**Nhạc nền:** Sôi động, trẻ trung'):
+            self.assertIn(can, brief)
+        tai_nguyen = z.read(goc + 'OUTPUT/FOLDER_THONG_TIN/05_TAI_NGUYEN_VA_QUYEN_SU_DUNG.md').decode()
+        self.assertIn('| Logo |', tai_nguyen)
+        self.assertIn('**Tệp logo khách gửi:** ' + ten_logo[0].rsplit('/', 1)[1], tai_nguyen)
+        tieu_chi = z.read(goc + 'OUTPUT/FOLDER_THONG_TIN/07_TIEU_CHI_DANH_GIA_DUNG_SAI.md').decode()
+        for can in ('Logo xuất hiện đúng vị trí khách chọn', 'Video thể hiện được từng điểm mạnh khách nêu', 'Nhạc nền đúng không khí khách chọn',
+                    'không thêm chứng nhận hay số liệu'):
+            self.assertIn(can, tieu_chi)
+        # Excel của nhân viên: brief 17 mục có các ý mới, ảnh logo ghi rõ là logo
+        from openpyxl import load_workbook
+        r = self.client.get('/api/nhan-vien/xuat-excel')
+        self.assertEqual(r.status_code, 200)
+        chu_excel = '\n'.join(str(o.value) for trang in load_workbook(io.BytesIO(r.content)).worksheets for hang in trang.iter_rows() for o in hang if o.value)
+        for can in ('Trân châu nấu mới mỗi ngày', 'Cả hai vị trí', 'Sôi động, trẻ trung', 'Logo: Logo Nắng Việt.png'):
+            self.assertIn(can, chu_excel)
+
+    def test_package_without_logo_says_logo_is_missing_and_old_snapshots_still_export(self):
+        ma = self.sent(images=1)
+        self.approved(ma)
+        z, _ = self.zip(ma)
+        goc = ho_so.THU_MUC + '/'
+        snapshot = json.loads(z.read(goc + 'SNAPSHOT/snapshot.json'))
+        self.assertNotIn('vai_tro', snapshot['anh'][0])                                # ảnh thường: bản chốt giữ đúng cấu trúc cũ
+        tai_nguyen = z.read(goc + 'OUTPUT/FOLDER_THONG_TIN/05_TAI_NGUYEN_VA_QUYEN_SU_DUNG.md').decode()
+        self.assertIn('**Tệp logo khách gửi:** Chưa có', tai_nguyen)
+        # Bản chốt lập trước 03/12/2026 không có các khóa tóm lược mới: vẫn dựng được đủ tệp.
+        cu = json.loads(json.dumps(snapshot))
+        for khoa in ('san_pham', 'thuong_hieu', 'don_vi', 'diem_manh', 'diem_nhan', 'chung_minh', 'chung_minh_chi_tiet', 'logo', 'slogan',
+                     'mau_thuong_hieu', 'nhac', 'nhac_tham_khao', 'kieu_video', 'nganh', 'noi_dung', 'thong_diep', 'vi_tri', 'chu_de',
+                     'phan_them', 'su_kien', 'mo_ta'):
+            cu['tom_luoc'].pop(khoa)
+        tep = ho_so.cac_tep(cu, None, [], 'dang-soan', False)
+        self.assertIn('OUTPUT/FOLDER_THONG_TIN/07_TIEU_CHI_DANH_GIA_DUNG_SAI.md', tep)
+        self.assertIn('**Vị trí logo khách chọn:** —', tep['OUTPUT/FOLDER_THONG_TIN/05_TAI_NGUYEN_VA_QUYEN_SU_DUNG.md'])
+
     def test_package_matches_stage_folder_template_and_checksums(self):
         ma = self.sent(images=2, extra={'13.can_tranh': 'Không nhắc | đối thủ\nKhông dùng nhạc buồn', '5.hien_dung': '=HYPERLINK("x")'})
         h = self.approved(ma, ghi_chu='Đủ thông tin')
@@ -397,6 +474,11 @@ class HoSoTests(unittest.TestCase):
                 self.assertEqual(self.approved(ma)['trang_thai'], 'da-duyet')
                 z, _ = self.zip(ma)
                 self.assertIn(m.LOAI[loai]['ten'], z.read(f'{ho_so.THU_MUC}/OUTPUT/FOLDER_THONG_TIN/04_MA_TRAN_VIDEO_BAN_GIAO.md').decode())
+                # Xưởng lập đề bài sản xuất từ tóm lược: loại video nào cũng phải cho biết phim nói về điều gì.
+                tl = json.loads(z.read(f'{ho_so.THU_MUC}/SNAPSHOT/snapshot.json'))['tom_luoc']
+                chinh = {'doanh-nghiep': 'noi_dung', 'tuyen-dung': 'vi_tri', 'san-pham-dich-vu': 'san_pham', 'mang-xa-hoi': 'san_pham',
+                         'giao-duc': 'diem_nhan', 'dao-tao': 'chu_de', 'su-kien': 'su_kien', 'khac': 'mo_ta'}[loai]
+                self.assertTrue(tl[chinh], (loai, chinh))
 
     # ----- danh sách, số liệu, xóa -----
     def test_list_filter_and_counts_by_file_status(self):
@@ -466,9 +548,11 @@ class HoSoTests(unittest.TestCase):
         self.assertIn('noindex', r.headers['x-robots-tag'])
         du = r.json()
         self.assertEqual((du['ten'], du['loai'], du['da_tra_loi']), ('Kiểm thử', 'Sản phẩm, dịch vụ', None))
+        hien = {c['so']: c['hien'] for c in h['cau']}                                    # khách thấy số thứ tự trên trang, không phải số câu trong kho
         by = {c['so']: c for c in du['cau']}
-        self.assertEqual((by[9]['ghi_them'], by[9]['can_hoi'], by[17]['ghi_them'], by[17]['can_hoi']), ('Khách chốt 3 video', '', '', 'Hạn cụ thể là ngày nào?'))
-        self.assertNotIn(13, by)                                                         # câu khách bỏ trống, không có ghi chú: không hiện
+        self.assertEqual((by[hien[9]]['ghi_them'], by[hien[9]]['can_hoi'], by[hien[17]]['ghi_them'], by[hien[17]]['can_hoi']),
+                         ('Khách chốt 3 video', '', '', 'Hạn cụ thể là ngày nào?'))
+        self.assertNotIn(hien[13], by)                                                   # câu khách bỏ trống, không có ghi chú: không hiện
         chu = json.dumps(du, ensure_ascii=False)
         for khong_co in (ma, 'Lan', 'HS-'):                                              # không lộ mã phiếu, tên nhân viên, mã hồ sơ
             self.assertNotIn(khong_co, chu)

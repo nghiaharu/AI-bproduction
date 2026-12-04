@@ -17,7 +17,7 @@ from starlette.staticfiles import StaticFiles
 from backlot.server import create_app as create_backlot
 from lib.paths import REPO_ROOT
 from workshop import __version__
-from workshop import captions, jobs, llm, media, planning, project, vertex
+from workshop import brand, captions, jobs, llm, media, planning, project, vertex
 from workshop.project import WorkshopError
 
 UI = Path(__file__).with_name("ui")
@@ -25,7 +25,7 @@ VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
 IMAGE = {".jpeg", ".jpg", ".png", ".webp"}
 AUDIO = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 ROLES = {
-    "character": IMAGE, "location": IMAGE, "prop": IMAGE, "frame": IMAGE, "reference": IMAGE,
+    "character": IMAGE, "location": IMAGE, "prop": IMAGE, "frame": IMAGE, "reference": IMAGE, "logo": IMAGE,
     "script": {".docx", ".txt"}, "music": AUDIO, "voice": AUDIO, "sfx": AUDIO, "audio": AUDIO,
     "subtitle": {".srt"}, "footage": VIDEO, "take": VIDEO,
 }
@@ -113,6 +113,10 @@ class CloudStart(CloudRequest):
 class ExportRequest(Input):
     label: str = Field(default="Bản phim", min_length=1, max_length=140)
     last: str | None = None
+    # Logo of the brand at export. None keeps the project's setting (from the customer's answer on the website).
+    watermark: bool | None = None
+    endCard: bool | None = None
+    corner: Literal[brand.CORNERS] | None = None
 
 
 class SettingsInput(Input):
@@ -128,8 +132,11 @@ def edit_project(project_id: str) -> tuple[Path, dict]:
 def update_shot(state: dict, shot: dict, fields: ShotFields) -> None:
     data = fields.model_dump()
     for ref in [data["first"], data["last"], *data["references"]]:
-        if ref is not None and not project.image_ref(state, ref):
+        asset = project.image_ref(state, ref) if ref is not None else None
+        if ref is not None and not asset:
             raise WorkshopError("Ảnh đã chọn không có trong thư viện.")
+        if asset and asset.get("role") == brand.ROLE:
+            raise WorkshopError("Logo được ghép vào phim ở bước xuất. Hãy chọn ảnh khác làm ảnh đầu, ảnh cuối hoặc tham chiếu.")
     if data["last"] and not data["first"]:
         raise WorkshopError("Cần một ảnh đầu khi chọn ảnh cuối.")
     shot.update(data)
@@ -241,7 +248,15 @@ def add_upload(directory: Path, state: dict, upload: UploadFile, role: str, shot
             return
         asset_id = project.make_id()
         asset = {"id": asset_id, "name": name, "role": role}
-        if extension in IMAGE:
+        if role == brand.ROLE:
+            # The brand logo keeps its transparency (PNG) and is composited at export; models never redraw it.
+            asset.update(kind="image", path=f"assets/images/{asset_id}.png")
+            try:
+                details = brand.save_logo(raw, project.local(directory, asset["path"]))
+            except brand.BrandError as exc:
+                raise WorkshopError(str(exc)) from exc
+            asset.update(transparent=details["transparent"], colours=details["colours"])
+        elif extension in IMAGE:
             asset.update(kind="image", path=f"assets/images/{asset_id}.jpg")
             media.save_image(raw, project.local(directory, asset["path"]))
         elif role == "script":
@@ -545,6 +560,10 @@ def create_app():
                 raise WorkshopError("Hãy chọn take cho " + ", ".join(missing[:8]) + " trước khi xuất.")
             if issues := project.timeline(shots)["issues"]:
                 raise WorkshopError(issues[0])
+            chosen = {key: value for key, value in (("watermark", payload.watermark), ("endCard", payload.endCard),
+                                                    ("corner", payload.corner)) if value is not None}
+            if chosen:
+                state["branding"] = {**brand.settings(state), **chosen}
             job = jobs.begin(directory, state, "export", len(shots), "Chuẩn bị ghép phim",
                              jobs.export_work(directory, state, shots, payload.label))
         return {"job": job}

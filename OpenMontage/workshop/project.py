@@ -11,6 +11,7 @@ from pathlib import Path
 
 from lib.checkpoint import init_project
 from lib.paths import PROJECTS_DIR
+from workshop import brand
 
 FPS = 24
 # Workshop transition kind -> FFmpeg xfade name. "cut" joins shots with no overlap and no filter.
@@ -198,13 +199,15 @@ def audio_mix(state: dict) -> dict:
     music = next((asset for asset in reversed(state["library"]) if asset["role"] == "music"), None)
     return {"sourceVolume": 100, "duckMusic": True, "normalize": False, "tracks": [] if not music else [
         {"id": f'auto-{music["id"]}', "asset": music["id"], "role": "music", "at": 0,
-         "volume": 16, "fadeIn": 0, "fadeOut": 0, "loop": True},
+         "volume": 16, "fadeIn": 0, "fadeOut": 1.5, "loop": True},      # the music eases out, it does not cut off
     ]}
 
 
 def public_state(state: dict, running: bool = False) -> dict:
     public = {key: value for key, value in state.items() if key != "vertexRuns"}
     public["audioMix"] = audio_mix(state)
+    public["branding"] = brand.settings(state)      # logo placement in force (customer's choice, or the default)
+    public["publishing"] = brand.publishing(state)  # where the film is posted and what to check when posting
     public["timeline"] = timeline(active_shots(state))
     public["job"] = dict(state["job"]) if state["job"] else None
     if public["job"] and public["job"]["state"] == "running" and not running:

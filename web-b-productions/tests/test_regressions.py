@@ -365,6 +365,71 @@ class RegressionTests(unittest.TestCase):
         m.tao_bang()
         self.assertEqual(self.client.get(path).json()['tra_loi'], self.answers())
 
+    def test_image_table_from_before_logo_role_is_upgraded(self):
+        # Cơ sở dữ liệu tạo trước khi ảnh có vai trò: bảng anh chưa có cột vai_tro. Nâng cấp thêm cột, ảnh cũ giữ vai trò trống.
+        path = self.new()
+        self.assertEqual(self.client.post(path + '/anh', files={'anh': ('a.png', self.image())}).status_code, 201)
+        m.sql('ALTER TABLE anh DROP COLUMN vai_tro')
+        m.tao_bang()
+        m.tao_bang()
+        self.assertEqual([a['vai_tro'] for a in self.client.get(path).json()['anh']], [''])
+        r = self.client.post(path + '/anh', files={'anh': ('logo.png', self.image())}, data={'vai_tro': 'logo'})
+        self.assertEqual(r.status_code, 201, r.text)
+
+    def test_logo_has_its_own_slot_and_keeps_transparency(self):
+        path = self.new()
+        self.assertEqual(self.client.get('/api/cau-hinh').json()['anh'], {'toi_da': 3, 'nang_nhat': m.ANH_NANG_NHAT, 'logo_toi_da': 1})
+        logo = io.BytesIO()
+        Image.new('RGBA', (80, 40), (200, 30, 30, 0)).save(logo, format='PNG')      # nền trong suốt
+        for i in range(3):                                                           # 3 ảnh sản phẩm vẫn gửi đủ khi đã có logo
+            self.assertEqual(self.client.post(path + '/anh', files={'anh': (f'sp{i}.png', self.image())}).status_code, 201)
+        r = self.client.post(path + '/anh', files={'anh': ('logo cong ty.png', logo.getvalue())}, data={'vai_tro': 'logo'})
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual([a['vai_tro'] for a in r.json()['anh']], ['', '', '', 'logo'])
+        r = self.client.post(path + '/anh', files={'anh': ('logo2.png', logo.getvalue())}, data={'vai_tro': 'logo'})
+        self.assertEqual((r.status_code, r.json()['loi']['ma']), (400, 'DU_LOGO'))
+        r = self.client.post(path + '/anh', files={'anh': ('sp4.png', self.image())})
+        self.assertEqual((r.status_code, r.json()['loi']['ma']), (400, 'DU_ANH'))
+        r = self.client.post(path + '/anh', files={'anh': ('la.png', self.image())}, data={'vai_tro': 'khong-co'})   # vai trò lạ: coi là ảnh thường
+        self.assertEqual(r.json()['loi']['ma'], 'DU_ANH')
+        ds = self.client.get(path).json()['anh']
+        ma_logo = next(a['id'] for a in ds if a['vai_tro'] == 'logo')
+        self.login()
+        with Image.open(io.BytesIO(self.client.get('/api/nhan-vien/anh/' + ma_logo).content)) as anh:
+            self.assertEqual((anh.format, anh.mode), ('PNG', 'RGBA'))                 # logo giữ nền trong suốt
+            self.assertEqual(anh.getpixel((0, 0))[3], 0)
+        # bỏ logo rồi gửi logo khác được
+        self.assertEqual(self.client.delete(path + '/anh/' + ma_logo).status_code, 200)
+        self.assertEqual(self.client.post(path + '/anh', files={'anh': ('logo2.png', logo.getvalue())}, data={'vai_tro': 'logo'}).status_code, 201)
+
+    def test_new_base_questions_reach_a_staff_edited_bank(self):
+        # Nhân viên đã sửa bộ câu hỏi từ trước (bản lưu trong cơ sở dữ liệu chưa có câu 49–52, và đã bỏ câu 13 khỏi "Sự kiện").
+        cu = json.loads(json.dumps({k: v for k, v in m.BO_GOC.items() if k != 'phien_ban'}))
+        cu['cau_hoi'] = [c for c in cu['cau_hoi'] if c['so'] <= 48]
+        for l in cu['loai']:
+            l['cau'] = [so for so in l['cau'] if so <= 48 and not (l['id'] == 'su-kien' and so == 13)]
+        next(c for c in cu['cau_hoi'] if c['so'] == 5)['cau'] = 'Câu nhân viên đã sửa chữ?'
+        m.luu_ban_bo(json.dumps(cu, ensure_ascii=False), 'bản nhân viên sửa trước 03/12')
+        thu_tu = [n['id'] for n in m.BO_CAU_HOI['nhom']]
+        for ma, l in m.LOAI.items():
+            goc = next(x['cau'] for x in m.BO_GOC['loai'] if x['id'] == ma)
+            self.assertEqual([so for so in l['cau'] if so > 48], [so for so in goc if so > 48], ma)       # câu mới vào đúng loại
+            vi_tri = [thu_tu.index(m.CAU_THEO_SO[so]['nhom']) for so in l['cau']]
+            self.assertEqual(vi_tri, sorted(vi_tri), ma)
+        self.assertEqual(m.LOAI['mang-xa-hoi']['cau'], next(x['cau'] for x in m.BO_GOC['loai'] if x['id'] == 'mang-xa-hoi'))
+        self.assertNotIn(13, m.LOAI['su-kien']['cau'])                              # câu nhân viên đã bỏ không quay lại
+        self.assertEqual(m.CAU_THEO_SO[5]['cau'], 'Câu nhân viên đã sửa chữ?')       # chữ nhân viên sửa vẫn giữ
+        # khách gửi được phiếu mạng xã hội với câu mới; nhân viên mở bộ câu hỏi và lưu tiếp được
+        path = self.new()
+        a = self.answers('mang-xa-hoi')
+        self.assertIn('50.diem_manh', a)
+        self.assertEqual(self.client.post(path + '/gui', json={'dong_y': True, 'tra_loi': a}).status_code, 200)
+        self.login()
+        du = self.client.get('/api/nhan-vien/bo-cau-hoi').json()
+        self.assertIn(49, [c['so'] for c in du['bo']['cau_hoi']])
+        self.assertEqual(self.luu_bo(du['bo'], du['bo']['phien_ban']).status_code, 200)
+        self.assertEqual(m.CAU_THEO_SO[49].get('anh_vai_tro'), 'logo')              # lưu lại vẫn giữ ô gửi logo
+
     def quick(self, **changes):
         return {**dict(san_pham='Cà phê rang', lien_he='0901 234 567', dong_y=True, ma_gui=secrets.token_hex(24)), **changes}
 
@@ -504,7 +569,7 @@ class RegressionTests(unittest.TestCase):
         for ma, l in m.LOAI.items():
             ds = l['cau']
             self.assertEqual(len(ds), len(set(ds)), ma)
-            self.assertLessEqual(len(ds), 20, ma)
+            self.assertLessEqual(len(ds), 23, ma)              # 20 câu cũ + logo và thương hiệu, điểm mạnh, nhạc nền (03/12/2026)
             self.assertTrue({19, 20} <= set(ds), ma)            # ai cũng phải để lại liên hệ
             vi_tri = [thu_tu.index(m.CAU_THEO_SO[so]['nhom']) for so in ds]
             self.assertEqual(vi_tri, sorted(vi_tri), ma)      # các phần đi đúng thứ tự, không xen kẽ
@@ -516,7 +581,13 @@ class RegressionTests(unittest.TestCase):
                 for t in c['truong']:
                     if t.get('chi_khi'):
                         self.assertIn(int(t['chi_khi']['khoa'].split('.')[0]), ds, ma)
-        self.assertEqual(m.LOAI[m.BO_MAC_DINH]['cau'], list(range(1, 21)))   # phiếu cũ vẫn đọc đúng
+        mac_dinh = m.LOAI[m.BO_MAC_DINH]['cau']
+        self.assertEqual([so for so in mac_dinh if so <= 20], list(range(1, 21)))   # phiếu cũ vẫn đọc đúng 20 câu cũ, đúng thứ tự
+        self.assertEqual(sorted(so for so in mac_dinh if so > 20), [49, 51, 52])
+        for ma, l in m.LOAI.items():                                          # loại nào cũng hỏi logo, thương hiệu và nhạc nền
+            self.assertTrue({49, 51} <= set(l['cau']), ma)
+        self.assertIn(50, m.LOAI['mang-xa-hoi']['cau'])                      # video mạng xã hội: sản phẩm và điểm mạnh
+        self.assertEqual(m.CAU_THEO_SO[49].get('anh_vai_tro'), 'logo')
 
     def test_every_video_type_submits_with_its_own_questions(self):
         for ma in m.LOAI:
@@ -750,7 +821,7 @@ class RegressionTests(unittest.TestCase):
         thu(lambda bo: bo['cau_hoi'].remove(cau(bo, 20)), 'Không xóa câu')
         thu(lambda bo: cau(bo, 5).update(cau='  '), 'không được để trống')
         thu(lambda bo: bo['loai'].pop(), 'loại video')
-        thu(lambda bo: bo['cau_hoi'].append({'so': 49, 'nhom': 'thong-tin', 'cau': 'Câu mới?', 'truong': [{'kieu': 'chu'}]}), 'Số của câu mới')
+        thu(lambda bo: bo['cau_hoi'].append({'so': 53, 'nhom': 'thong-tin', 'cau': 'Câu mới?', 'truong': [{'kieu': 'chu'}]}), 'Số của câu mới')
         thu(lambda bo: bo['cau_hoi'].append({'so': 1001, 'nhom': 'thong-tin', 'cau': 'Câu mới?', 'truong': [{'kieu': 'mot', 'lua_chon': ['Một']}]}), 'hai lựa chọn')
         thu(lambda bo: bo['cau_hoi'].append({'so': 1001, 'nhom': 'loai-video', 'cau': 'Câu mới?', 'truong': [{'kieu': 'chu'}]}), 'phần của phiếu')
         # Đổi được chữ, gợi ý, bắt buộc; không đổi được kiểu ô, lựa chọn gắn video mẫu, cách liên hệ.

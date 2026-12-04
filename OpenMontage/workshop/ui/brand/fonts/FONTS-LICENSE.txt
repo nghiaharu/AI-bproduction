@@ -1,0 +1,7 @@
+Phông chữ đi kèm (chỉ cắt gọn còn chữ Latin và tiếng Việt, không chỉnh sửa nét chữ):
+
+- Inter (Regular, SemiBold, Bold) và Inter Display (ExtraBold) — Copyright 2016 The Inter Project Authors.
+  Nguồn: https://github.com/rsms/inter
+
+Dùng giấy phép SIL Open Font License 1.1: https://openfontlicense.org
+Được dùng, nhúng và phân phối kèm phần mềm; không bán riêng phông chữ.

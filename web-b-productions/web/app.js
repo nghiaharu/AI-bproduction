@@ -1521,31 +1521,40 @@
     } catch { return tep; }
   }
 
+  // Ô gửi ảnh của một câu. Câu có "anh_vai_tro": "logo" là ô gửi logo riêng (một tệp, giữ nguyên tệp gốc để không mất nền
+  // trong suốt); các ô còn lại dùng chung tối đa cauHinh.anh.toi_da ảnh sản phẩm hoặc ảnh tham khảo. Mỗi ô chỉ hiện ảnh của mình.
   function veOAnh(c) {
-    const hop = tao("div", "o-anh"), id = "chon-anh";
-    const nhan = tao("label", "nhan", `${c.anh_nhan || "Gửi kèm ảnh sản phẩm, nếu có"} (tối đa ${cauHinh.anh.toi_da} ảnh; ảnh lớn được tự thu nhỏ)`); nhan.htmlFor = id;
+    const vaiTro = c.anh_vai_tro === "logo" ? "logo" : "", laLogo = vaiTro === "logo";
+    const toiDa = laLogo ? (cauHinh.anh.logo_toi_da || 1) : cauHinh.anh.toi_da;
+    const cuaO = () => anh.filter(a => (a.vai_tro || "") === vaiTro);
+    const hop = tao("div", "o-anh"), id = `chon-anh-${c.so}`;
+    const nhan = tao("label", "nhan", laLogo ? (c.anh_nhan || "Gửi logo, nếu có (tệp PNG nền trong suốt là tốt nhất)")
+      : `${c.anh_nhan || "Gửi kèm ảnh sản phẩm, nếu có"} (tối đa ${toiDa} ảnh; ảnh lớn được tự thu nhỏ)`); nhan.htmlFor = id;
     const o = tao("input", "an-tep"); o.type = "file"; o.id = id; o.accept = "image/jpeg,image/png,image/webp";
-    const nutChon = tao("label", "nut-phu nut-chon-anh", "Chọn ảnh từ máy"); nutChon.htmlFor = id;
+    const nutChon = tao("label", "nut-phu nut-chon-anh", laLogo ? "Chọn tệp logo" : "Chọn ảnh từ máy"); nutChon.htmlFor = id;
     const trangThai = tao("span", "trang-thai-anh");
     const ds = tao("ul", "ds-anh"), bao = tao("p", "loi-cau"); bao.hidden = true; bao.setAttribute("role", "alert");
     const veDs = () => {
-      ds.replaceChildren(...anh.map(a => {
-        const li = tao("li"), xoa = tao("button", "nut-chu", "Bỏ ảnh này"); xoa.type = "button";
+      const cua = cuaO();
+      ds.replaceChildren(...cua.map(a => {
+        const li = tao("li"), xoa = tao("button", "nut-chu", laLogo ? "Bỏ logo này" : "Bỏ ảnh này"); xoa.type = "button";
         xoa.addEventListener("click", async () => { try { anh = (await goi(`/api/phieu/${maPhieu}/anh/${a.id}`, { method: "DELETE" })).anh; veDs(); } catch (e) { bao.textContent = e.message; bao.hidden = false; } });
         li.append(tao("span", "", a.ten), xoa); return li;
       }));
-      o.disabled = anh.length >= cauHinh.anh.toi_da;
+      o.disabled = cua.length >= toiDa;
       nutChon.classList.toggle("tat", o.disabled);
-      trangThai.textContent = anh.length ? `Đã gửi ${anh.length} trên ${cauHinh.anh.toi_da} ảnh` : "Chưa chọn ảnh nào";
+      trangThai.textContent = laLogo ? (cua.length ? "Đã gửi logo" : "Chưa gửi logo")
+        : cua.length ? `Đã gửi ${cua.length} trên ${toiDa} ảnh` : "Chưa chọn ảnh nào";
     };
     o.addEventListener("change", async () => {
       const goc = o.files[0]; if (!goc) return;
       bao.hidden = true; o.disabled = true; trangThai.textContent = "Đang chuẩn bị ảnh…";
-      const tep = await thuNhoAnh(goc);
+      const tep = laLogo ? goc : await thuNhoAnh(goc);
       if (tep.size > cauHinh.anh.nang_nhat) {
         bao.textContent = `Ảnh nặng quá ${Math.floor(cauHinh.anh.nang_nhat / 1048576)} MB. Quý khách hàng vui lòng chọn ảnh nhẹ hơn.`; bao.hidden = false; o.value = ""; veDs(); return;
       }
       const form = new FormData(); form.append("anh", tep, tep.name);
+      if (vaiTro) form.append("vai_tro", vaiTro);
       trangThai.textContent = "Đang gửi ảnh…";
       try { anh = (await goi(`/api/phieu/${maPhieu}/anh`, { method: "POST", body: form })).anh; }
       catch (e) { bao.textContent = e.message; bao.hidden = false; }
