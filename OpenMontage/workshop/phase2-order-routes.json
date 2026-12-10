@@ -1,0 +1,504 @@
+{
+  "Video doanh nghiệp": {
+    "input": "C3–5 · nội dung, điều cần nhớ, mục đích và đối tượng",
+    "qc": "Đối chiếu số liệu, cơ sở, nhân sự và quyền sử dụng. Thiếu plate thật thì bỏ/đổi luận điểm hoặc chờ nguồn.",
+    "branches": {
+      "facility": {
+        "label": "Nhà máy, văn phòng",
+        "progression": [
+          "Information",
+          "Visual"
+        ],
+        "sequence": "Toàn cảnh → công đoạn → kiểm soát → kết quả",
+        "method": "Tư liệu thật hoặc quay thật",
+        "post": "Dựng theo quy trình, callout ở điểm cần giải thích",
+        "requires": [
+          "facility_media"
+        ],
+        "visual_style": "Tài liệu công nghiệp"
+      },
+      "people": {
+        "label": "Đội ngũ, văn hóa",
+        "progression": [
+          "Emotional",
+          "Narrative"
+        ],
+        "sequence": "Con người → phối hợp → đóng góp",
+        "method": "Phỏng vấn và cảnh làm việc thật",
+        "post": "Cắt theo lời kể và âm hiện trường",
+        "requires": [
+          "people_media"
+        ],
+        "visual_style": "Documentary chân dung"
+      },
+      "milestones": {
+        "label": "Chặng đường, thành tựu, khách hàng hoặc đối tác",
+        "progression": [
+          "Information",
+          "Persuasive"
+        ],
+        "sequence": "Mốc → chứng cứ → giá trị hiện tại",
+        "method": "Ảnh và hồ sơ được phép dùng",
+        "post": "Timeline và typography tiết chế",
+        "requires": [
+          "milestone_evidence"
+        ],
+        "visual_style": "Editorial timeline"
+      },
+      "solution": {
+        "label": "Sản phẩm, dịch vụ",
+        "progression": [
+          "Persuasive",
+          "Information"
+        ],
+        "sequence": "Nhu cầu → giải pháp → bằng chứng",
+        "method": "Demo hoặc case thật",
+        "post": "Dựng theo luận điểm và proof",
+        "requires": [
+          "verified_claims"
+        ],
+        "visual_style": "Demo thực tế"
+      }
+    }
+  },
+  "Video tuyển dụng": {
+    "input": "C3–6 · vị trí, số người, nhóm ứng viên, tối đa ba lợi thế và đường ứng tuyển",
+    "qc": "Kiểm vị trí, quyền lợi và đường ứng tuyển. Gỡ quyền lợi chưa xác minh và giữ CTA đủ thời gian đọc.",
+    "branches": {
+      "benefits": {
+        "label": "Lương thưởng, phúc lợi",
+        "progression": [
+          "Persuasive",
+          "Information"
+        ],
+        "sequence": "Nhu cầu → lợi ích → chứng cứ → ứng tuyển",
+        "method": "Cảnh công việc thật và quyền lợi đã xác minh",
+        "post": "Phân cấp quyền lợi và CTA",
+        "requires": [
+          "verified_benefits",
+          "application_path"
+        ],
+        "visual_style": "Editorial tuyển dụng"
+      },
+      "culture": {
+        "label": "Môi trường, văn hóa",
+        "progression": [
+          "Narrative",
+          "Emotional"
+        ],
+        "sequence": "Ngày làm việc → tương tác → lý do ứng tuyển",
+        "method": "Tư liệu đội ngũ thật",
+        "post": "Dựng POV hoặc phỏng vấn",
+        "requires": [
+          "people_media",
+          "application_path"
+        ],
+        "visual_style": "Documentary đời thường"
+      },
+      "growth": {
+        "label": "Đào tạo, thăng tiến",
+        "progression": [
+          "Narrative",
+          "Information"
+        ],
+        "sequence": "Điểm xuất phát → hỗ trợ → cơ hội",
+        "method": "Minh chứng chương trình phát triển",
+        "post": "Timeline hoặc dựng hành trình",
+        "requires": [
+          "verified_training",
+          "application_path"
+        ],
+        "visual_style": "Chân dung hướng nghiệp"
+      }
+    }
+  },
+  "Sản phẩm, dịch vụ": {
+    "input": "C1–6 · điểm nhớ, mục tiêu, CTA, nhóm tuổi/giới; C8 quảng cáo; C11 mẫu ST",
+    "qc": "Đúng nhận diện, vật lý, thao tác, claim và CTA. Loại take sai chuyển động hoặc chứng cứ.",
+    "branches": {
+      "app": {
+        "label": "ST056 · ứng dụng",
+        "progression": [
+          "Information",
+          "Persuasive"
+        ],
+        "sequence": "Vấn đề → thao tác → kết quả",
+        "method": "Screen capture hoặc UI được xác nhận",
+        "post": "Shared element, mask, cue theo thao tác",
+        "requires": [
+          "ui_reference"
+        ],
+        "visual_style": "UI editorial"
+      },
+      "luxury": {
+        "label": "ST051 · sang trọng",
+        "progression": [
+          "Visual",
+          "Persuasive"
+        ],
+        "sequence": "Tease → reveal → chất liệu → hero",
+        "method": "Macro và plate sản phẩm đã khóa",
+        "post": "Relight/grade theo chất liệu, giữ packshot",
+        "requires": [
+          "product_reference"
+        ],
+        "visual_style": "Studio chất liệu"
+      },
+      "beauty": {
+        "label": "ST029 · người mẫu",
+        "progression": [
+          "Visual",
+          "Persuasive"
+        ],
+        "sequence": "Thu hút → sử dụng → kết quả có căn cứ",
+        "method": "Quay thao tác hoặc plate có quyền",
+        "post": "Beauty edit và continuity thao tác",
+        "requires": [
+          "product_reference"
+        ],
+        "visual_style": "Beauty editorial"
+      },
+      "comedy": {
+        "label": "ST033 · vui, gây chú ý",
+        "progression": [
+          "Narrative",
+          "Rhythmic"
+        ],
+        "sequence": "Tình huống → bất ngờ → payoff",
+        "method": "Diễn xuất hoặc animation",
+        "post": "Timing, VFX nếu phục vụ cú chuyển",
+        "requires": [
+          "product_reference"
+        ],
+        "visual_style": "Commercial vui"
+      },
+      "animation": {
+        "label": "ST025 · hoạt hình",
+        "progression": [
+          "Narrative",
+          "Visual"
+        ],
+        "sequence": "Bối cảnh → tương tác → kết quả",
+        "method": "Vector hoặc animation tự thiết kế",
+        "post": "Timing và compositing",
+        "requires": [
+          "product_reference"
+        ],
+        "visual_style": "Minh họa 2D/3D"
+      },
+      "lifestyle": {
+        "label": "ST052 · đời thường",
+        "progression": [
+          "Narrative",
+          "Emotional"
+        ],
+        "sequence": "Nhu cầu → trải nghiệm → giá trị",
+        "method": "Quay đời thường hoặc plate phù hợp",
+        "post": "Dựng phản ứng, ambient và CTA",
+        "requires": [
+          "product_reference"
+        ],
+        "visual_style": "Lifestyle tự nhiên"
+      }
+    }
+  },
+  "Video mạng xã hội": {
+    "input": "C3–6 · hướng nội dung, tình trạng kênh, mục tiêu, CTA và đối tượng; C11 mẫu ST",
+    "qc": "Kiểm hook–payoff, crop, phụ đề, quyền nhạc và format từng bản.",
+    "branches": {
+      "series": {
+        "label": "Làm đều đặn",
+        "progression": [
+          "Rhythmic",
+          "Information"
+        ],
+        "sequence": "Hook nhất quán → giá trị tập → nhận diện series",
+        "method": "Tư liệu hoặc đồ họa có thể tái dùng",
+        "post": "Template theo tập và phiên bản crop",
+        "requires": [
+          "channel_profile"
+        ],
+        "visual_style": "Nhận diện series"
+      },
+      "campaign": {
+        "label": "Chiến dịch ngắn",
+        "progression": [
+          "Persuasive",
+          "Rhythmic"
+        ],
+        "sequence": "Hook → proof → CTA theo từng bản",
+        "method": "Plate hoặc graphic từ campaign",
+        "post": "Dựng biến thể theo kênh",
+        "requires": [
+          "channel_profile"
+        ],
+        "visual_style": "Campaign graphic"
+      },
+      "trend": {
+        "label": "Bắt trend, giải trí",
+        "progression": [
+          "Rhythmic",
+          "Narrative"
+        ],
+        "sequence": "Thiết lập → biến thể → payoff",
+        "method": "Quay hoặc animation gốc",
+        "post": "Beat-sync và phiên bản mute",
+        "requires": [
+          "channel_profile"
+        ],
+        "visual_style": "Social năng động"
+      },
+      "tips": {
+        "label": "Kiến thức, mẹo",
+        "progression": [
+          "Information",
+          "Rhythmic"
+        ],
+        "sequence": "Vấn đề → minh họa → kết quả",
+        "method": "Capture hoặc đồ họa",
+        "post": "Callout và nhịp đọc rõ",
+        "requires": [
+          "channel_profile"
+        ],
+        "visual_style": "UI/infographic dễ đọc"
+      }
+    }
+  },
+  "Giáo dục, tuyển sinh": {
+    "input": "C2–5 · loại trường, mục đích, người xem, tối đa ba điểm mạnh",
+    "qc": "Kiểm chương trình, điều kiện đăng ký và các dữ kiện. Bỏ cam kết không có căn cứ.",
+    "branches": {
+      "admission": {
+        "label": "Tuyển sinh",
+        "progression": [
+          "Persuasive",
+          "Emotional"
+        ],
+        "sequence": "Khát vọng → môi trường → minh chứng → đăng ký",
+        "method": "Tư liệu trường và sinh viên thật",
+        "post": "Dựng hành trình và CTA",
+        "requires": [
+          "program_facts",
+          "application_path"
+        ],
+        "visual_style": "Documentary sinh viên"
+      },
+      "campus": {
+        "label": "Giới thiệu trường",
+        "progression": [
+          "Visual",
+          "Information"
+        ],
+        "sequence": "Toàn cảnh → không gian → trải nghiệm",
+        "method": "Quay hoặc tư liệu cơ sở thật",
+        "post": "Nhịp khám phá theo địa lý",
+        "requires": [
+          "campus_media"
+        ],
+        "visual_style": "Kiến trúc cinematic"
+      },
+      "course": {
+        "label": "Giới thiệu khóa học",
+        "progression": [
+          "Information",
+          "Persuasive"
+        ],
+        "sequence": "Nhu cầu → học → thực hành",
+        "method": "Demo giảng dạy được duyệt",
+        "post": "Callout, infographic hoặc lời dẫn",
+        "requires": [
+          "program_facts"
+        ],
+        "visual_style": "Minh họa học tập"
+      },
+      "school_event": {
+        "label": "Sự kiện trường",
+        "progression": [
+          "Emotional",
+          "Rhythmic"
+        ],
+        "sequence": "Không khí → hoạt động → kỷ niệm",
+        "method": "Footage sự kiện thật",
+        "post": "Montage và âm hiện trường",
+        "requires": [
+          "event_media"
+        ],
+        "visual_style": "Montage tư liệu"
+      }
+    }
+  },
+  "Video đào tạo nhân viên": {
+    "input": "C2–5 · chủ đề, người học, tài liệu, kiểm tra/phụ đề/chia bài",
+    "qc": "Có SOP đã xác nhận. Người xem làm đúng thứ tự. Kiểm phụ đề, bài kiểm tra và quyền dùng dữ liệu nội bộ.",
+    "branches": {
+      "onboarding": {
+        "label": "Hội nhập",
+        "progression": [
+          "Information",
+          "Emotional"
+        ],
+        "sequence": "Chào đón → quy định → việc đầu tiên",
+        "method": "Tư liệu nội bộ",
+        "post": "Chia chương và hạ mật độ chữ",
+        "requires": [
+          "approved_sop"
+        ],
+        "visual_style": "Corporate dễ đọc"
+      },
+      "procedure": {
+        "label": "Quy trình, thao tác hoặc an toàn",
+        "progression": [
+          "Information",
+          "Visual"
+        ],
+        "sequence": "Chuẩn bị → bước → kiểm tra → lỗi thường gặp",
+        "method": "Quay thao tác hoặc minh họa được duyệt",
+        "post": "Chỉ dẫn bước, cảnh báo",
+        "requires": [
+          "approved_sop"
+        ],
+        "visual_style": "POV thao tác"
+      },
+      "service": {
+        "label": "Bán hàng hoặc CSKH",
+        "progression": [
+          "Narrative",
+          "Information"
+        ],
+        "sequence": "Tình huống → xử lý → kết quả → bài học",
+        "method": "Roleplay và tài liệu đã duyệt",
+        "post": "So sánh lựa chọn, caption lời thoại",
+        "requires": [
+          "approved_sop"
+        ],
+        "visual_style": "Roleplay rõ bối cảnh"
+      },
+      "software": {
+        "label": "Sử dụng phần mềm",
+        "progression": [
+          "Information",
+          "Visual"
+        ],
+        "sequence": "Mục tiêu → thao tác → kết quả → thực hành",
+        "method": "Screen capture đúng phiên bản",
+        "post": "Zoom/cursor, giữ kết quả đủ nhìn",
+        "requires": [
+          "approved_sop",
+          "ui_reference"
+        ],
+        "visual_style": "UI đúng phiên bản"
+      }
+    }
+  },
+  "Sự kiện": {
+    "input": "C2–3 · sự kiện, thời gian, địa điểm và loại video chọn nhiều; C4–8 · hình thức",
+    "qc": "Kiểm ngày/địa điểm, quyền ghi hình và thông số màn. Ghi hình và recap cần tư liệu thật.",
+    "branches": {
+      "invite": {
+        "label": "Video mời",
+        "progression": [
+          "Persuasive",
+          "Information"
+        ],
+        "sequence": "Giá trị tham dự → thông tin → đăng ký",
+        "method": "Asset sự kiện có quyền",
+        "post": "Typography ngày và CTA",
+        "requires": [
+          "event_facts",
+          "application_path"
+        ],
+        "visual_style": "Poster sự kiện"
+      },
+      "opening": {
+        "label": "Video mở màn",
+        "progression": [
+          "Rhythmic",
+          "Visual"
+        ],
+        "sequence": "Khởi động → cao trào → reveal",
+        "method": "Motion hoặc plate được duyệt",
+        "post": "Sync nhạc/sân khấu, QC pixel map",
+        "requires": [
+          "venue_spec"
+        ],
+        "visual_style": "Sân khấu theo pixel map"
+      },
+      "coverage": {
+        "label": "Quay lại sự kiện",
+        "progression": [
+          "Information",
+          "Narrative"
+        ],
+        "sequence": "Theo chương trình thật",
+        "method": "Quay thật và thu âm hiện trường",
+        "post": "Multicam và ưu tiên lời",
+        "requires": [
+          "event_media"
+        ],
+        "visual_style": "Documentary sự kiện"
+      },
+      "recap": {
+        "label": "Recap",
+        "progression": [
+          "Emotional",
+          "Rhythmic"
+        ],
+        "sequence": "Không khí → điểm nhấn → kỷ niệm",
+        "method": "Tư liệu ghi hình thật",
+        "post": "Montage theo cue và âm hiện trường",
+        "requires": [
+          "event_media"
+        ],
+        "visual_style": "Montage hiện trường"
+      }
+    }
+  },
+  "Khác": {
+    "input": "C3 · mô tả nhu cầu, mục đích và người xem nếu có; C4–8 · hình thức",
+    "qc": "Xác nhận tiêu chí riêng và tính khả thi trước Gate 01. Không suy ra dữ kiện từ mẫu.",
+    "branches": {
+      "explain": {
+        "label": "Hướng dẫn hoặc giải thích",
+        "progression": [
+          "Information",
+          "Visual"
+        ],
+        "sequence": "Mục tiêu → minh họa → kết quả",
+        "method": "Quay hoặc đồ họa chính xác",
+        "post": "Callout và kiểm đọc",
+        "requires": [
+          "subject_source"
+        ],
+        "visual_style": "Explainer rõ nét"
+      },
+      "visual": {
+        "label": "Phong cảnh hoặc nghệ thuật",
+        "progression": [
+          "Visual",
+          "Emotional"
+        ],
+        "sequence": "Khám phá → biến đổi → dư âm",
+        "method": "Tư liệu theo quyền sử dụng",
+        "post": "Grade và soundscape",
+        "requires": [
+          "subject_source"
+        ],
+        "visual_style": "Cinematic quan sát"
+      },
+      "story": {
+        "label": "Phim ngắn hoặc âm nhạc",
+        "progression": [
+          "Narrative",
+          "Rhythmic"
+        ],
+        "sequence": "Thiết lập → biến đổi → kết",
+        "method": "Quay hoặc animation tùy brief",
+        "post": "Dựng theo câu chuyện hoặc nhạc",
+        "requires": [
+          "subject_source"
+        ],
+        "visual_style": "Ngôn ngữ hình theo câu chuyện"
+      }
+    }
+  }
+}

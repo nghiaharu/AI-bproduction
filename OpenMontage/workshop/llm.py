@@ -149,23 +149,26 @@ def parse_json(text: str, label: str) -> dict:
 
 # ---------- structured call ----------
 
-def structured(prompt: str, schema: dict, *, images: list[Path] | None = None, timeout: int = 600) -> dict:
+def structured(prompt: str, schema: dict, *, images: list[Path] | None = None,
+               timeout: int = 600, audio: Path | None = None) -> dict:
     """Send one prompt (plus optional reference images) and return JSON matching schema."""
     images = images or []
     provider = get_settings()["provider"]
     require_ready()
     if provider == "gemini":
-        return gemini_structured(prompt, schema, images, timeout)
+        return gemini_structured(prompt, schema, images, timeout, audio=audio)
     if provider == "claude":
         return claude_structured(prompt, schema, images, timeout)
     return openai_structured(prompt, schema, images, timeout)
 
 
-def gemini_structured(prompt: str, schema: dict, images: list[Path], timeout: int) -> dict:
+def gemini_structured(prompt: str, schema: dict, images: list[Path], timeout: int, *, audio: Path | None = None) -> dict:
     from workshop import agent_backends
     client = vertex.VertexClient(vertex.get_settings())
     model = get_settings()["geminiModel"] or agent_backends.GEMINI_MODEL
     parts = [{"text": prompt}] + [{"inlineData": {"data": encode_image(p), "mimeType": "image/jpeg"}} for p in images]
+    if audio:
+        parts.append({"inlineData":{"data":base64.b64encode(audio.read_bytes()).decode("ascii"),"mimeType":"audio/wav"}})
     result = client.call("POST", agent_backends.gemini_route(client, "generateContent", model), {
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema,

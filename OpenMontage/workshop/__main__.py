@@ -34,6 +34,14 @@ def configure_runtime() -> None:
     if node := shutil.which("node"):
         os.environ["XDP_NODE_EXE"] = node
     os.environ["XDP_PYTHON_EXE"] = sys.executable
+    for modules in (runtime / "hyperframes" / "node_modules", REPO_ROOT / "node_modules"):
+        local_hyperframes = modules / "hyperframes" / "bin" / "hyperframes.mjs"
+        if local_hyperframes.is_file():
+            os.environ.setdefault("XDP_HYPERFRAMES_CLI", str(local_hyperframes))
+            break
+    if browser := app_browser():
+        os.environ.setdefault("HYPERFRAMES_BROWSER_PATH", browser)
+    os.environ.setdefault("HYPERFRAMES_CHROME_SANDBOX", "1")
     if (runtime / "npm" / "package").is_dir():
         os.environ.setdefault("NPM_CONFIG_CACHE", str(runtime / "npm-cache"))
 

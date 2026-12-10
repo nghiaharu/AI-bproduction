@@ -23,7 +23,15 @@ from workshop.project import WorkshopError, read_json, write_json
 OMNI = "gemini-omni-1.2-flash"
 VEO_FAST = "veo-3.1-fast-generate-001"
 VEO = "veo-3.1-generate-001"
-NANO = "gemini-nano-banana-2.1"
+NANO = "gemini-nano-banana-3"
+NANO_LEGACY = "gemini-nano-banana-2.1"
+IMAGE_MODELS = (NANO, NANO_LEGACY)
+IMAGE_SIZE = "1K"
+IMAGE_REF_LIMIT = 14
+
+
+def image_quote(reference_count: int) -> float:
+    return 0.0336 + reference_count * 0.00168
 MODELS = {
     OMNI: {"label": "Gemini Omni 1.2 Flash", "min": 3, "max": 15, "usdSecond": .069504},
     VEO_FAST: {"label": "Veo 3.1 Fast", "seconds": [4, 6, 8], "usdSecond": .10},
@@ -87,16 +95,16 @@ def allows_length(model: str, seconds: int | float) -> bool:
 
 def media_quote(model: str, seconds: float, kind: str) -> float:
     if kind == "frame":
-        # Nano Banana 2.1 at 1K. Input images and reasoning are metered separately.
-        return .0336
+        return image_quote(0)
     return round(MODELS[model]["usdSecond"] * seconds, 6)
 
 
 class ProviderError(WorkshopError):
-    def __init__(self, message: str, *, uncertain=False, terminal=False):
+    def __init__(self, message: str, *, uncertain=False, terminal=False, http_status=None):
         super().__init__(message, 502)
         self.uncertain = uncertain
         self.terminal = terminal
+        self.http_status = http_status
 
 
 class VertexClient:
@@ -136,7 +144,8 @@ class VertexClient:
                 error = ""
             uncertain = submit and (response.status_code >= 500 or response.status_code == 408)
             terminal = response.status_code in {400, 403, 404, 422} and not submit
-            raise ProviderError(f"Vertex AI HTTP {response.status_code}. {error[:420]}", uncertain=uncertain, terminal=terminal)
+            raise ProviderError(f"Vertex AI HTTP {response.status_code}. {error[:420]}", uncertain=uncertain,
+                                terminal=terminal, http_status=response.status_code)
         try:
             return response.json()
         except ValueError as exc:
@@ -169,10 +178,16 @@ class VertexClient:
         return f"{REGIONAL}/v1/projects/{self.project}/locations/us-central1/publishers/google/models/{model}"
 
     def start_video(self, model: str, prompt: str, seconds: int, aspect: str,
-                    first: Path | None, last: Path | None, label: str) -> str:
+                    first: Path | None, last: Path | None, label: str, *, references=()) -> str:
+        if references and (model != OMNI or first or last):
+            raise ProviderError("Chế độ tham chiếu chủ thể yêu cầu Omni và dùng riêng với chế độ khung đầu/cuối.")
         frames = [self.image_bytes(path, aspect) for path in (first, last) if path]
         if model == OMNI:
-            if len(frames) == 2:
+            task = "reference_to_video" if references else "image_to_video" if frames else "text_to_video"
+            if references:
+                frames = [self.image_bytes(path) for path in references]
+                prompt += "\nUse the attached images as identity and environment references, not exact opening frames."
+            if not references and len(frames) == 2:
                 prompt += "\nThe first attached image is the first frame. The second is the exact final frame."
             body = {
                 "model": model, "background": True, "store": True,
@@ -184,7 +199,7 @@ class VertexClient:
                     "type": "video", "delivery": "inline", "aspect_ratio": aspect,
                     "resolution": "720p", "duration": f"{seconds}s",
                 }],
-                "generation_config": {"video_config": {"task": "image_to_video" if frames else "text_to_video"}},
+                "generation_config": {"video_config": {"task": task}},
             }
             reference = self.call("POST", self.interactions(), body, submit=True).get("id")
         else:
@@ -238,18 +253,20 @@ class VertexClient:
             time.sleep(8)
         raise ProviderError("Vertex đang xử lý. Bạn có thể dùng Lấy kết quả để tiếp tục từ mã đã lưu.")
 
-    def frame(self, prompt: str, aspect: str, references: list[Path]) -> bytes:
+    def frame(self, prompt: str, aspect: str, references: list[Path], *, model: str = NANO) -> bytes:
+        if model not in IMAGE_MODELS or len(references) > IMAGE_REF_LIMIT:
+            raise WorkshopError("Model ảnh hoặc số lượng ảnh tham chiếu không hợp lệ.", 422)
         parts = [{"text": prompt}] + [
             {"inlineData": {"data": self.image_bytes(path), "mimeType": "image/jpeg"}} for path in references
         ]
-        route = f"{GLOBAL}/v1/projects/{self.project}/locations/global/publishers/google/models/{NANO}:generateContent"
+        route = f"{GLOBAL}/v1/projects/{self.project}/locations/global/publishers/google/models/{model}:generateContent"
         result = self.call("POST", route, {
             "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"responseModalities": ["TEXT", "IMAGE"], "imageConfig": {"aspectRatio": aspect}},
+            "generationConfig": {"responseModalities": ["TEXT", "IMAGE"], "imageConfig": {"aspectRatio": aspect, "imageSize": IMAGE_SIZE}},
         }, submit=True, timeout=180)
         for candidate in result.get("candidates", []):
             for item in candidate.get("content", {}).get("parts", []):
                 data = item.get("inlineData", {})
                 if data.get("mimeType", "").startswith("image/") and data.get("data"):
                     return base64.b64decode(data["data"], validate=True)
-        raise ProviderError("Nano Banana 2.1 không trả ảnh. Kiểm tra prompt và lượt tạo.", terminal=True)
+        raise ProviderError(f"{model} không trả ảnh. Kiểm tra prompt hoặc chọn model dự phòng cho lượt mới.", terminal=True)

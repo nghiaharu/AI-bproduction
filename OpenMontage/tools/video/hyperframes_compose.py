@@ -270,6 +270,14 @@ class HyperFramesCompose(BaseTool):
         except (OSError, subprocess.SubprocessError):
             return None
 
+    @staticmethod
+    def _configured_cli() -> list[str] | None:
+        entry = os.environ.get("XDP_HYPERFRAMES_CLI")
+        node = shutil.which("node")
+        if entry and node and Path(entry).is_file():
+            return [node, str(Path(entry).resolve())]
+        return None
+
     @classmethod
     def _resolve_npm_package(cls) -> dict[str, str]:
         """Verify the `hyperframes` npm package actually resolves.
@@ -289,6 +297,14 @@ class HyperFramesCompose(BaseTool):
         Returns {"version": "X.Y.Z"} on success, {"error": "<short>"} on any
         failure (404, timeout, network error, npm missing). Never raises.
         """
+        if cli := cls._configured_cli():
+            try:
+                result = subprocess.run([*cli, "--version"], capture_output=True, text=True, timeout=15)
+                if result.returncode == 0 and result.stdout.strip():
+                    return {"version": result.stdout.strip().splitlines()[-1]}
+            except (OSError, subprocess.SubprocessError):
+                pass
+            return {"error": "configured HyperFrames CLI failed --version"}
         if cls._npm_resolve_cache is not None:
             return cls._npm_resolve_cache
 
@@ -370,13 +386,13 @@ class HyperFramesCompose(BaseTool):
             return cls._cli_probe_cache
 
         npx = shutil.which("npx")
-        if not npx:
+        if not npx and not cls._configured_cli():
             cls._cli_probe_cache = {"error": "npx not on PATH"}
             return cls._cli_probe_cache
 
         try:
             proc = subprocess.run(
-                [npx, "--yes", cls._NPM_PACKAGE, "doctor", "--json"],
+                [*(cls._configured_cli() or [npx, "--yes", cls._NPM_PACKAGE]), "doctor", "--json"],
                 capture_output=True,
                 text=True,
                 timeout=20,
@@ -414,7 +430,7 @@ class HyperFramesCompose(BaseTool):
             reasons.append(
                 f"node major version {node_major} < required {self._NODE_FLOOR_MAJOR}"
             )
-        if not npx_ok:
+        if not npx_ok and not self._configured_cli():
             reasons.append("npx not found on PATH")
         if not ffmpeg_ok:
             reasons.append("ffmpeg not found on PATH")
@@ -1393,7 +1409,7 @@ class HyperFramesCompose(BaseTool):
         want to raise CalledProcessError on non-zero exits — the caller
         parses lint/validate/render exit codes itself.
         """
-        cmd = ["npx", "--yes", "hyperframes", *args]
+        cmd = [*(self._configured_cli() or ["npx", "--yes", "hyperframes"]), *args]
         # On Windows, resolve the .cmd wrapper so subprocess can find it
         # without shell=True.
         if os.name == "nt":

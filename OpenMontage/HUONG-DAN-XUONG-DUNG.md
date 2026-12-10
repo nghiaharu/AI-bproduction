@@ -85,6 +85,14 @@ Bản cài trên máy này đã có faster-whisper và mô hình Small. Lượt 
 - **Tạo chuyển động**. Duyệt storyboard. Chọn tạo một clip, các góc còn thiếu hoặc **Tạo bản nháp tự động**. Bản nháp giữ take đã chọn, tạo ảnh đầu cho các góc thiếu có ảnh tham chiếu, tạo các clip còn thiếu, rồi xuất MP4. Bạn vẫn có thể duyệt và thay từng take để làm bản cuối.
 - **Dùng video có sẵn**. Chọn nguồn **Dựng từ video có sẵn**. Nhập clip, đổi thứ tự và xuất. Nếu cần, nhập thêm nhạc nền hoặc phụ đề SRT UTF-8.
 
+## Nội dung phim và hậu kỳ cùng Agent
+
+Mở **Nội dung phim** trong dự án, chọn **Soạn phương án** để nhập nội dung hoặc **Soạn cùng Agent**. Với hồ sơ từ Web, Agent thấy các nhánh Phase 2 phù hợp để đề xuất pipeline. Phương án lưu thông điệp, hướng sáng tạo và mỹ thuật, diễn biến và những đoạn hình/âm cần thực hiện. Khi đã thống nhất, chọn **Duyệt phương án** rồi lập storyboard. Lập storyboard mới kiểm tra có đủ phân đoạn đã duyệt theo đúng thứ tự. Sửa phương án tạo bản nháp mới để duyệt lại.
+
+Để làm hậu kỳ, yêu cầu **Agent sản xuất** dùng take có sẵn, lưu edit decisions và xuất thử. Mở **Lượt công cụ** để xem biên nhận, và **Bản xuất** để xem MP4 đã được đưa vào dự án. Dấu vết gọi skill và công cụ được ghi dưới `artifacts/agent-evidence/` trong thư mục dự án.
+
+Trên Windows, Xưởng dùng mặc định một worker cho Remotion khi tìm được trình duyệt hệ thống. Với footage có lỗi lấy frame, dùng bản làm việc CFR bằng FFmpeg và giữ file gốc. Xưởng nhận HyperFrames cài cục bộ tại `.runtime/hyperframes/node_modules`, hoặc đường dẫn CLI được cấu hình qua `XDP_HYPERFRAMES_CLI`. Trong **Pipeline & Skills → Công cụ → Kiểm tra lại**, xác nhận runtime cần dùng đã sẵn sàng.
+
 ## Kết nối Vertex AI
 
 Mở **Kết nối và cài đặt**, nhập Google Cloud Project ID và đường dẫn Service Account JSON. Khi dùng Google Application Default Credentials, để trống đường dẫn. Ứng dụng lưu đường dẫn trên máy, còn tệp khoá nằm nguyên chỗ cũ. **Lưu và kiểm tra** gọi `countTokens` để kiểm tra kết nối.

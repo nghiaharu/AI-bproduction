@@ -86,6 +86,9 @@ class SoundTrack(Input):
     fadeIn: float = Field(default=0, ge=0, le=15)
     fadeOut: float = Field(default=0, ge=0, le=15)
     loop: bool = False
+    inPoint: float = Field(default=0, ge=0)
+    outPoint: float | None = Field(default=None, gt=0)
+    license: str = Field(default="", max_length=300)
 
 
 class SoundMix(Input):
@@ -93,6 +96,7 @@ class SoundMix(Input):
     duckMusic: bool = True
     normalize: bool = False
     tracks: list[SoundTrack] = Field(default_factory=list, max_length=40)
+    nativeSpeech: list[str] = Field(default_factory=list, max_length=200)
 
 
 class PlanRequest(Input):
@@ -105,6 +109,15 @@ class CloudRequest(Input):
 
 
 class CloudStart(CloudRequest):
+    image_model: Literal[vertex.NANO, vertex.NANO_LEGACY] = vertex.NANO
+    image_target: Literal["first", "last"] = "first"
+    quality_review: bool = False
+    resume_finish: bool = False
+    automate_audio: bool = False
+    audio_music_budget: float = Field(default=0, ge=0, le=10)
+    allow_token_tts: bool = False
+    automate_post: bool = False
+    allow_post_media: bool = False
     revision: int
     confirm: Literal[True]
     cloud_project: str
@@ -113,6 +126,8 @@ class CloudStart(CloudRequest):
 class ExportRequest(Input):
     label: str = Field(default="Bản phim", min_length=1, max_length=140)
     last: str | None = None
+    internalPreview: bool = False
+    acceptFootageQcException: bool = False
     # Logo of the brand at export. None keeps the project's setting (from the customer's answer on the website).
     watermark: bool | None = None
     endCard: bool | None = None
@@ -143,6 +158,8 @@ def update_shot(state: dict, shot: dict, fields: ShotFields) -> None:
 
 
 def split_at(state: dict, shot: dict, point: float | None) -> None:
+    if shot.get("nativeCue"):
+        raise WorkshopError("Bỏ điểm cắt tiếng độc lập trước khi tách clip.", 422)
     take = project.selected_take(shot)
     if not take or point is None:
         raise WorkshopError("Hãy chọn take và vị trí tách.")
@@ -169,6 +186,11 @@ def set_transition(state: dict, shot: dict, payload: ShotAction) -> None:
 
 
 def cloud_selection(state: dict, body: CloudRequest) -> list[dict]:
+    from workshop import production_policy
+    production_policy.require_plan(state, storyboard=True)
+    production_policy.require_valid(state)
+    if body.kind == "draft":
+        production_policy.require_voice_track(state, require_narration=False)
     if not state["approved"]:
         raise WorkshopError("Hãy duyệt storyboard trước khi gửi lượt tạo.")
     if body.kind == "draft":
@@ -186,7 +208,11 @@ def cloud_selection(state: dict, body: CloudRequest) -> list[dict]:
     if any(shot["omitted"] for shot in shots):
         raise WorkshopError("Hãy đưa góc quay trở lại bản dựng trước khi tạo.")
     generated = [s for s in shots if not s["takes"]] if body.kind == "draft" else shots
-    missing_frames = [s for s in generated if s["references"] and not s["first"]]
+    from workshop.continuity import needs_anchor
+    missing_frames = [s for s in generated if needs_anchor(state, s)]
+    if body.kind == "take" and missing_frames:
+        ids = ", ".join(shot["id"] for shot in missing_frames)
+        raise WorkshopError(f"{ids}: chọn Tạo ảnh khung hình hoặc Tạo bản nháp tự động để có khung đầu trước khi tạo video.", 422)
     blocked = jobs.pending_runs(state, generated, "take" if body.kind == "draft" else body.kind)
     if body.kind == "draft":
         blocked += jobs.pending_runs(state, missing_frames, "frame")
@@ -194,9 +220,10 @@ def cloud_selection(state: dict, body: CloudRequest) -> list[dict]:
         ids = ", ".join(dict.fromkeys(r["shot"] for r in blocked))
         raise WorkshopError(f"Còn lượt Vertex cần kiểm tra ở {ids}. Dùng Lấy kết quả nếu có mã đã lưu.", 409)
     for shot in generated:
-        if (body.kind == "frame" or body.kind == "draft" and draft_needs_frame(shot)) and not shot["opening"] and not shot["picture"]:
+        if (body.kind == "frame" or body.kind == "draft" and draft_needs_frame(state, shot)) and not shot["opening"] and not shot["picture"]:
             raise WorkshopError(f"Thêm mô tả khung hình cho {shot['id']} trước.")
         if body.kind in {"take", "draft"}:
+            production_policy.require_spoken_timing(state, shot)
             if not vertex.allows_length(state["model"], shot["seconds"]):
                 raise WorkshopError(f"Thời lượng của {shot['id']} chưa phù hợp với model.")
             if not shot["action"].strip():
@@ -204,8 +231,9 @@ def cloud_selection(state: dict, body: CloudRequest) -> list[dict]:
     return shots
 
 
-def draft_needs_frame(shot: dict) -> bool:
-    return not shot["takes"] and bool(shot["references"]) and not shot["first"]
+def draft_needs_frame(state: dict, shot: dict) -> bool:
+    from workshop.continuity import needs_anchor
+    return not shot["takes"] and needs_anchor(state, shot)
 
 
 def read_upload(upload: UploadFile, dest: Path, max_bytes: int) -> None:
@@ -283,6 +311,13 @@ def add_upload(directory: Path, state: dict, upload: UploadFile, role: str, shot
 
 
 def create_app():
+    # Load the provider secret only in the server process.
+    if not os.environ.get("ELEVENLABS_API_KEY", "").strip():
+        from dotenv import dotenv_values
+
+        value = dotenv_values(Path(__file__).resolve().parent.parent / ".env").get("ELEVENLABS_API_KEY")
+        if value and value.strip():
+            os.environ["ELEVENLABS_API_KEY"] = value.strip()
     app = create_backlot()
 
     @app.exception_handler(WorkshopError)
@@ -350,8 +385,17 @@ def create_app():
         return {"ok": True, "project": current["project"], "checked": current.get("checked"), "rendered": False}
 
     @app.get("/workshop/api/projects")
-    def list_projects():
-        return project.projects()
+    def list_projects(trashed: bool = False):
+        with jobs.LOCK:
+            return project.projects(trashed=trashed)
+
+    @app.post("/workshop/api/projects/{pid}/lifecycle/{operation}")
+    def project_lifecycle(pid: str, operation: Literal["trash", "restore", "purge"]):
+        with jobs.LOCK:
+            if pid in jobs.ACTIVE:
+                raise WorkshopError("Hãy đợi tác vụ đang chạy hoàn tất.", 409)
+            project.change_lifecycle(pid, operation)
+        return {"ok": True}
 
     @app.post("/workshop/api/projects", status_code=201)
     def create_project(payload: NewProject):
@@ -366,6 +410,26 @@ def create_app():
         with jobs.LOCK:
             _, state = project.load(pid)
             return project.public_state(state, running=pid in jobs.ACTIVE)
+
+    @app.put("/workshop/api/projects/{pid}/content-plan")
+    def save_content_plan(pid: str, payload: dict):
+        from workshop import content_plan
+        with jobs.LOCK:
+            directory, state = edit_project(pid)
+            if payload.get("revision") != state["revision"]:
+                raise WorkshopError("Dự án đã đổi. Mở lại trước khi lưu.", 409)
+            content_plan.save_draft(state, payload)
+            project.save(directory, state)
+            return project.public_state(state)
+
+    @app.post("/workshop/api/projects/{pid}/content-plan/approve")
+    def approve_content_plan(pid: str, payload: dict):
+        from workshop import content_plan
+        with jobs.LOCK:
+            directory, state = edit_project(pid)
+            content_plan.approve(state, payload.get("version"))
+            project.save(directory, state)
+            return project.public_state(state)
 
     @app.post("/workshop/api/projects/{pid}/upload")
     def upload(pid: str, file: UploadFile = File(...), role: str = Form(...), shot: str | None = Form(None),
@@ -384,7 +448,11 @@ def create_app():
     def plan(pid: str, body: PlanRequest):
         with jobs.LOCK:
             directory, state = edit_project(pid)
-            if any(shot["takes"] for shot in state["shots"]):
+            from workshop import production_policy
+            production_policy.require_plan(state)
+            if state.get("intake") and jobs.pending_runs(state, state["shots"], "frame") + jobs.pending_runs(state, state["shots"], "take"):
+                raise WorkshopError("Hãy xử lý lượt Vertex đang chờ trước khi thay storyboard.", 409)
+            if not state.get("intake") and any(shot["takes"] for shot in state["shots"]):
                 raise WorkshopError("Dự án đã có footage. Bạn có thể sửa từng góc hoặc tạo dự án mới.")
             state["brief"] = body.brief
             llm.require_ready()
@@ -398,6 +466,9 @@ def create_app():
             directory, state = edit_project(pid)
             if not project.active_shots(state):
                 raise WorkshopError("Cần có ít nhất một góc quay trong storyboard.")
+            from workshop import production_policy
+            production_policy.require_plan(state, storyboard=True)
+            production_policy.require_valid(state)
             state["approved"] = True
             project.save(directory, state)
             return project.public_state(state)
@@ -435,6 +506,7 @@ def create_app():
                     raise WorkshopError("Không tìm thấy take.")
                 if shot["selected"] != payload.take:
                     shot.update(selected=payload.take, trim=None)
+                    shot.pop("nativeCue", None)
             elif action in {"omit", "keep"}:
                 shot["omitted"] = action == "omit"
             elif action == "split":
@@ -475,16 +547,24 @@ def create_app():
                 project.save(directory, state, storyboard=True)
             return {"project": project.public_state(state), "asset": asset["id"]}
 
+    @app.put("/workshop/api/projects/{pid}/post")
+    def edit_post(pid: str, payload: dict):
+        from workshop import post
+        with jobs.LOCK:
+            directory, state = edit_project(pid)
+            post.apply(state, payload)
+            project.save(directory, state, storyboard=True)
+            return project.public_state(state)
+
     @app.put("/workshop/api/projects/{pid}/audio-mix")
     def save_mix(pid: str, payload: SoundMix):
         with jobs.LOCK:
             directory, state = edit_project(pid)
-            sources = {a["id"] for a in state["library"] if a["kind"] == "audio"}
-            if any(track.asset not in sources for track in payload.tracks):
-                raise WorkshopError("Có lớp âm thanh chưa trỏ tới tệp trong dự án.")
-            if len({t.id for t in payload.tracks}) != len(payload.tracks):
-                raise WorkshopError("Mã lớp âm thanh bị lặp.")
-            state["audioMix"] = payload.model_dump()
+            from workshop import post, production_policy
+            mix = payload.model_dump()
+            production_policy.validate_audio_mix(state, mix)
+            before = post.snapshot(state)
+            post.remember(state, before, {**before, "audioMix": mix})
             project.save(directory, state, storyboard=True)
             return project.public_state(state)
 
@@ -496,18 +576,24 @@ def create_app():
             settings = vertex.get_settings()
             sends = [s for s in selection if not s["takes"]] if payload.kind == "draft" else selection
             cloud_project = vertex.validate_project(settings.get("project", "")) if sends else ""
-            image_count = sum(draft_needs_frame(s) for s in selection) if payload.kind == "draft" else 0
+            image_count = sum(draft_needs_frame(state, s) for s in selection) if payload.kind == "draft" else 0
             video_kind = "take" if payload.kind == "draft" else payload.kind
-            cost = sum(vertex.media_quote(state["model"], s["seconds"], video_kind) for s in sends)
-            cost += image_count * vertex.media_quote(state["model"], 0, "frame")
+            from workshop import continuity
+            image_shots = selection if payload.kind == "frame" else [s for s in selection if payload.kind == "draft" and draft_needs_frame(state, s)]
+            cost = 0 if payload.kind == "frame" else sum(vertex.media_quote(state["model"], s["seconds"], video_kind) for s in sends)
+            cost += sum(vertex.image_quote(len(continuity.references(state, s, limit=None))) for s in image_shots)
             return {
-                "project": cloud_project, "kind": payload.kind, "shot": payload.shot,
+                "project": cloud_project, "automationProject": settings.get("project", "") if payload.kind == "draft" else "",
+                "automation": {"version": 1, "musicUsd": 0.08, "ttsMaxCalls": 1, "postMaxCalls": 4}
+                              if payload.kind == "draft" and settings.get("project") else None,
+                "kind": payload.kind, "shot": payload.shot,
                 "items": [{"id": s["id"], "title": s["title"], "seconds": s["seconds"],
                            "first": bool(s["first"]), "last": bool(s["last"]),
-                           "existing": bool(s["takes"]), "newFrame": payload.kind == "draft" and draft_needs_frame(s)}
+                           "existing": bool(s["takes"]), "newFrame": payload.kind == "draft" and draft_needs_frame(state, s)}
                           for s in selection],
                 "baseUsd": round(cost, 4), "imageCount": image_count,
                 "model": vertex.NANO if payload.kind == "frame" else state["model"],
+                "imageModels": vertex.IMAGE_MODELS, "imageSize": vertex.IMAGE_SIZE,
                 "pricing": vertex.PRICING, "revision": state["revision"],
             }
 
@@ -517,15 +603,40 @@ def create_app():
             directory, state = edit_project(pid)
             if payload.revision != state["revision"]:
                 raise WorkshopError("Storyboard đã thay đổi. Mở lại dự toán để tiếp tục.", 409)
+            if (payload.allow_token_tts or payload.audio_music_budget) and not payload.automate_audio:
+                raise WorkshopError("Chọn âm thanh tự động để cấp quyền TTS hoặc ngân sách nhạc.", 422)
+            if payload.allow_post_media and not payload.automate_post:
+                raise WorkshopError("Chọn hậu kỳ tự động để cấp quyền phân tích media.", 422)
+            if payload.kind != "draft" and (payload.automate_audio or payload.automate_post):
+                raise WorkshopError("Tự động hóa âm thanh và hậu kỳ chỉ áp dụng cho bản nháp.", 422)
             shots = cloud_selection(state, payload)
-            settings = vertex.get_settings()
+            if payload.resume_finish and (payload.kind != "draft" or not (payload.automate_audio or payload.automate_post)
+                    or payload.quality_review or any(not project.selected_take(shot) for shot in shots)):
+                raise WorkshopError("Tiếp tục riêng âm thanh hoặc hậu kỳ cần đủ take đã chọn và quyền tương ứng.",422)
+            if payload.image_target == "last" and (payload.kind != "frame" or any(not s["first"] for s in shots)):
+                raise WorkshopError("Chọn ảnh khung đầu trước khi tạo khung cuối.", 422)
+            settings = {**vertex.get_settings(), "quality_review": payload.quality_review,
+                        "image_model": payload.image_model, "image_target": payload.image_target}
             sends = any(not s["takes"] for s in shots) if payload.kind == "draft" else True
             if sends and vertex.validate_project(settings.get("project", "")) != payload.cloud_project:
                 raise WorkshopError("Dự án Google Cloud đã thay đổi. Mở lại dự toán.", 409)
             media.require_media()
             if payload.kind == "draft":
-                work = jobs.draft_work(directory, state, shots, settings)
-                job = jobs.begin(directory, state, "draft", len(shots) * 2, "Chuẩn bị bản nháp tự động", work)
+                if payload.automate_audio or payload.automate_post or payload.quality_review:
+                    configured = vertex.validate_project(settings.get("project", ""))
+                    if configured != payload.cloud_project:
+                        raise WorkshopError("Dự án Google Cloud đã thay đổi. Mở lại dự toán để tiếp tục.", 409)
+                automation = {"audio": payload.automate_audio, "musicBudget": payload.audio_music_budget,
+                              "tokenTts": payload.allow_token_tts, "post": payload.automate_post,
+                              "visual": payload.allow_post_media, "cloudProject": payload.cloud_project}
+                if payload.resume_finish:
+                    from workshop.automated_finish import run
+                    def work(job_id, progress):
+                        return run(directory,pid,job_id,progress,automation)
+                    job = jobs.begin(directory,state,"finish",1,"Tiếp tục âm thanh hoặc hậu kỳ",work)
+                else:
+                    work = jobs.draft_work(directory, state, shots, settings, automation=automation)
+                    job = jobs.begin(directory, state, "draft", len(shots) * 2, "Chuẩn bị bản nháp tự động", work)
             else:
                 work = jobs.cloud_work(directory, state, shots, payload.kind, settings)
                 job = jobs.begin(directory, state, payload.kind, len(shots), "Chuẩn bị gửi tới Vertex AI", work)
@@ -544,8 +655,11 @@ def create_app():
 
     @app.post("/workshop/api/projects/{pid}/export", status_code=202)
     def export(pid: str, payload: ExportRequest):
+        from workshop import production_policy
         with jobs.LOCK:
             directory, state = edit_project(pid)
+            production_policy.require_plan(state, storyboard=True)
+            production_policy.require_valid(state)
             media.require_media()
             shots = project.active_shots(state)
             if payload.last:
@@ -560,12 +674,20 @@ def create_app():
                 raise WorkshopError("Hãy chọn take cho " + ", ".join(missing[:8]) + " trước khi xuất.")
             if issues := project.timeline(shots)["issues"]:
                 raise WorkshopError(issues[0])
+            from workshop.quality import take_status
+            blocked = [shot["id"] for shot in shots if take_status(project.selected_take(shot)) == "block"]
+            if blocked and not payload.internalPreview and not payload.acceptFootageQcException:
+                raise WorkshopError("QC chặn " + ", ".join(blocked) +
+                                    ". Đổi take, sửa footage hoặc xác nhận ngoại lệ khi xuất.", 409)
+            production_policy.require_voice_track(state, shots, require_narration=not payload.internalPreview)
             chosen = {key: value for key, value in (("watermark", payload.watermark), ("endCard", payload.endCard),
                                                     ("corner", payload.corner)) if value is not None}
             if chosen:
                 state["branding"] = {**brand.settings(state), **chosen}
+            label = "Xem trước nội bộ · Có thể chưa hoàn thiện âm thanh" if payload.internalPreview else payload.label
             job = jobs.begin(directory, state, "export", len(shots), "Chuẩn bị ghép phim",
-                             jobs.export_work(directory, state, shots, payload.label))
+                             jobs.export_work(directory, state, shots, label, internal=payload.internalPreview,
+                                              qc_exceptions=blocked if not payload.internalPreview else ()))
         return {"job": job}
 
     @app.get("/workshop/api/projects/{pid}/captions")

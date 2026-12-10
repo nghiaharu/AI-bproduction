@@ -76,6 +76,42 @@ def stage_guide(skill: str) -> str:
     return skill + ".md" if skill.startswith("skills/") else f"skills/{skill}.md"
 
 
+# These hints select a production method, never a provider or a paid operation.
+_BRANCH_PIPELINES = {
+    ("Sản phẩm, dịch vụ", "app"): "screen-demo",
+    ("Sản phẩm, dịch vụ", "animation"): "animation",
+    ("Video đào tạo nhân viên", "software"): "screen-demo",
+    ("Video đào tạo nhân viên", "procedure"): "hybrid",
+    ("Khác", "explain"): "animated-explainer",
+    ("Sự kiện", "coverage"): "documentary-montage",
+    ("Sự kiện", "recap"): "hybrid",
+}
+_WORKFLOW_PIPELINES = {
+    "Video doanh nghiệp": "hybrid",
+    "Video tuyển dụng": "hybrid",
+    "Video đào tạo nhân viên": "animated-explainer",
+}
+
+
+def production_context(state: dict) -> dict:
+    active = pipeline(state["pipeline_type"])
+    analysis = state.get("orderAnalysis") or {}
+    workflow = analysis.get("workflow")
+    suggestions = []
+    available = set(list_pipelines())
+    for row in analysis.get("candidates", []):
+        branch = row["id"]
+        candidate = _BRANCH_PIPELINES.get((workflow, branch), _WORKFLOW_PIPELINES.get(workflow, "cinematic"))
+        if candidate in available:
+            suggestions.append({key: row[key] for key in ("id", "label", "progression", "sequence", "method", "post", "requires")
+                                if key in row} | {"pipeline": candidate})
+    ep = (active.get("orchestration") or {}).get("skill")
+    guides = {row["name"]: row["guide"] for row in active["stages"] if row["guide"]}
+    return {"workflow": workflow, "missing": analysis.get("missing", []), "qc": analysis.get("qc"),
+            "candidates": suggestions, "executiveProducer": stage_guide(ep) if ep else None,
+            "directors": guides}
+
+
 def pipeline(name: str) -> dict:
     if name not in list_pipelines():
         raise WorkshopError("Không tìm thấy pipeline OpenMontage.", 404)

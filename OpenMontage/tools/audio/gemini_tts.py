@@ -1,8 +1,12 @@
-"""Gemini 3.8 TTS via Interactions, separate from Cloud Text-to-Speech."""
+"""Gemini 3.8 TTS via Vertex GenerateContent, separate from Cloud Text-to-Speech."""
 
 from __future__ import annotations
 import base64
 import os
+from datetime import date
+from io import BytesIO
+import re
+import wave
 from pathlib import Path
 from tools.provider_pricing import PriceQuoteRequired
 
@@ -17,6 +21,9 @@ from tools.base_tool import (
 )
 
 
+MODEL = "gemini-3.8-flash-tts"
+
+
 class GeminiTTS(BaseTool):
     name = "gemini_tts"
     capability = "tts"
@@ -25,7 +32,7 @@ class GeminiTTS(BaseTool):
     runtime = ToolRuntime.API
     stability = ToolStability.BETA
     agent_skills = ["provider-model-refresh"]
-    install_instructions = "Configure Gemini credentials and google-genai >= 2.25.0."
+    install_instructions = "Configure a Google Cloud project and Vertex OAuth credentials."
     capabilities = ["text_to_speech", "multi_speaker"]
     supports = {"multi_speaker": True, "style_control": True}
     best_for = ["Expressive single-speaker narration and directed dialogue"]
@@ -48,8 +55,8 @@ class GeminiTTS(BaseTool):
             },
             "model_id": {
                 "type": "string",
-                "enum": ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"],
-                "default": "gemini-3.8-flash-tts",
+                "enum": [MODEL],
+                "default": MODEL,
             },
             "text": {"type": "string", "minLength": 1},
             "voice_id": {"type": "string", "default": "Kore"},
@@ -86,17 +93,17 @@ class GeminiTTS(BaseTool):
     }
 
     def get_status(self):
-        from tools.google_credentials import has_google_credentials
+        from workshop.vertex import get_settings
 
-        return (
-            ToolStatus.AVAILABLE if has_google_credentials() else ToolStatus.UNAVAILABLE
-        )
+        return ToolStatus.AVAILABLE if get_settings().get("project") else ToolStatus.UNAVAILABLE
 
     def estimate_cost(self, inputs):
         if inputs.get("operation") == "list_voices":
             return 0.0
+        text_rate, audio_rate = (0.5, 9) if date.today() < date(2027, 1, 1) else (1, 18)
         raise PriceQuoteRequired(
-            "Gemini TTS requires a current token-based price quote"
+            f"Gemini 3.8 Flash TTS · Global · ${text_rate:g}/1M token văn bản và "
+            f"${audio_rate:g}/1M token audio. Tổng phí phụ thuộc độ dài bản thu thực tế."
         )
 
     def build_request(self, inputs):
@@ -106,33 +113,24 @@ class GeminiTTS(BaseTool):
         if bool(inputs.get("text")) == bool(inputs.get("turns")):
             raise ValueError("Provide text or turns, exclusively")
         if inputs.get("turns"):
-            speakers = inputs.get("speakers", [])
-            names = [s["speaker"] for s in speakers]
-            if len(set(names)) != len(names) or any(
-                t["speaker"] not in names for t in inputs["turns"]
-            ):
-                raise ValueError(
-                    "Every turn requires a unique configured speaker voice"
-                )
             turns = inputs["turns"]
-            speech = {"speakers": speakers}
+            speakers = inputs.get("speakers", [])
+            names = {speaker["speaker"] for speaker in speakers}
+            if len(speakers) != 2 or len(names) != 2 or any(turn["speaker"] not in names for turn in turns):
+                raise ValueError("Configure exactly two distinct speaker voices for dialogue")
+            speech = {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": [
+                {"speaker": row["speaker"], "voiceConfig": {"voice": row["voice"]}}
+                for row in speakers
+            ]}}
         else:
-            turns = [{"text": inputs["text"], "style": inputs.get("style", "")}]
-            speech = [{"voice": inputs.get("voice_id", "Kore")}]
-        content = []
-        for turn in turns:
-            metadata = {
-                "type": "speech_metadata",
-                **{k: turn[k] for k in ("speaker", "style") if turn.get(k)},
-            }
-            content.append(
-                {"type": "text", "text": turn["text"], "annotations": [metadata]}
-            )
+            turns = [{"text": inputs["text"], "style": inputs.get("style")}]
+            speech = {"voiceConfig": {"voice": inputs.get("voice_id", "Kore")}}
+        parts = [{"text": turn["text"], "speechMetadata": {
+            key: turn[key] for key in ("speaker", "style") if turn.get(key)
+        }} for turn in turns]
         return {
-            "model": inputs.get("model_id", "gemini-3.8-flash-tts"),
-            "input": [{"type": "user_input", "content": content}],
-            "response_format": {"type": "audio"},
-            "generation_config": {"speech_config": speech},
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": speech},
         }
 
     def execute(self, inputs):
@@ -156,47 +154,56 @@ class GeminiTTS(BaseTool):
                 raise ValueError(
                     "This adapter requests WAV; output_path must end in .wav"
                 )
-            request = self.build_request(inputs)
-            from tools.google_credentials import get_genai_client
+            from workshop import vertex
 
-            # Hold the client: a temporary one can be garbage-collected (closing
-            # its HTTP session) before interactions.create sends the request.
-            client = get_genai_client()
-            result = client.interactions.create(**request)
-            audio = getattr(result, "output_audio", None)
-            if not audio or not getattr(audio, "data", None):
-                audio = next(
-                    (
-                        part
-                        for step in (getattr(result, "steps", None) or [])
-                        if getattr(step, "type", None) == "model_output"
-                        for part in (getattr(step, "content", None) or [])
-                        if getattr(part, "type", None) == "audio"
-                        and getattr(part, "data", None)
-                    ),
-                    None,
-                )
-            if not audio:
-                raise ValueError("Gemini returned no audio")
-            data = (
-                base64.b64decode(audio.data)
-                if isinstance(audio.data, str)
-                else audio.data
-            )
+            request = self.build_request(inputs)
+            client = vertex.VertexClient(vertex.get_settings())
+            route = (f"{vertex.GLOBAL}/v1/projects/{client.project}/locations/global"
+                     f"/publishers/google/models/{MODEL}:generateContent")
+            response = client.call("POST", route, request, submit=True, timeout=180)
+            candidates = response.get("candidates", [])
+            if not candidates or candidates[0].get("finishReason") != "STOP":
+                reason = candidates[0].get("finishReason") if candidates else "no candidate"
+                raise ValueError(f"Gemini TTS chưa hoàn thành bản thu ({reason}).")
+            blocks = [part["inlineData"] for part in candidates[0].get("content", {}).get("parts", [])
+                      if part.get("inlineData", {}).get("mimeType", "").lower().startswith("audio/")]
+            if not blocks:
+                raise ValueError("Gemini TTS không trả âm thanh.")
+            chunks = [base64.b64decode(block["data"], validate=True) for block in blocks]
+            if len(chunks) == 1 and chunks[0].startswith(b"RIFF"):
+                data = chunks[0]
+                with wave.open(BytesIO(data)) as wav:
+                    if len(wav.readframes(wav.getnframes())) != wav.getnframes() * wav.getsampwidth() * wav.getnchannels():
+                        raise ValueError("Tệp WAV từ Gemini TTS bị thiếu dữ liệu.")
+            else:
+                mime = blocks[0]["mimeType"].lower()
+                if not mime.startswith(("audio/l16", "audio/pcm")) or any(
+                    block["mimeType"].lower() != mime for block in blocks
+                ):
+                    raise ValueError("Gemini TTS trả định dạng âm thanh không đồng nhất.")
+                rate = re.search(r"rate=(\d+)", mime)
+                pcm = b"".join(chunks)
+                if not pcm or len(pcm) % 2:
+                    raise ValueError("Dữ liệu PCM từ Gemini TTS không đầy đủ.")
+                output = BytesIO()
+                with wave.open(output, "wb") as wav:
+                    wav.setparams((1, 2, int(rate[1]) if rate else 24000, 0, "NONE", "not compressed"))
+                    wav.writeframes(pcm)
+                data = output.getvalue()
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
             return ToolResult(
                 success=True,
                 data={
                     "provider": self.provider,
-                    "model": request["model"],
+                    "model": MODEL,
                     "output": str(path),
                     "format": "wav",
                     "cost_status": "unquoted",
                 },
                 artifacts=[str(path)],
                 cost_usd=None,
-                model=request["model"],
+                model=MODEL,
             )
         except Exception as exc:
             return ToolResult(success=False, error=str(exc))

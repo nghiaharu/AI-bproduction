@@ -135,10 +135,30 @@ def import_take(directory: Path, path: Path, aspect: str, *, source: str, model:
 
 
 def normalize_segment(source: Path, picture: Path, sound: Path, aspect: str,
-                      start: float, end: float, audio: bool, volume: int = 100) -> int:
-    frames = max(1, round((end - start) * FPS))
+                      start: float, end: float, audio: bool, volume: int = 100, *, finish: dict | None = None) -> int:
+    finish = finish or {}
+    speed = finish.get("speed", 1)
+    frames = max(1, round((end - start) * FPS / speed))
     samples = frames * SAMPLES_PER_FRAME
-    vf = f"{scale_filter(aspect)},fps={FPS},tpad=stop_mode=clone:stop_duration=1"
+    width, height = dimensions(aspect)
+    scale, x, y = finish.get("scale", 1), finish.get("x", 0), finish.get("y", 0)
+    filters = [scale_filter(aspect)]
+    if (scale, x, y) != (1, 0, 0):
+        filters.extend([
+            f"scale={round(width * scale / 2) * 2}:{round(height * scale / 2) * 2}",
+            f"pad={width * 3}:{height * 3}:(ow-iw)/2:(oh-ih)/2",
+            f"crop={width}:{height}:(iw-ow)/2-({width*x/100:.3f}):(ih-oh)/2-({height*y/100:.3f})",
+        ])
+    if finish:
+        filters.append(f"eq=brightness={finish['brightness']}:contrast={finish['contrast']}:saturation={finish['saturation']}")
+        if finish["effect"] == "mono":
+            filters.append("hue=s=0")
+        if finish["effect"] == "vignette":
+            filters.append("vignette=PI/5")
+    if speed != 1:
+        filters.append(f"setpts=PTS/{speed}")
+    filters.extend([f"fps={FPS}", "tpad=stop_mode=clone:stop_duration=1"])
+    vf = ",".join(filters)
     ffmpeg("-ss", f"{start:.6f}", "-i", str(source), "-map", "0:v:0", "-an",
            "-vf", vf, "-frames:v", str(frames), "-c:v", "libx264", "-preset", "fast",
            "-crf", "18", "-threads", "4", "-pix_fmt", "yuv420p", "-video_track_timescale", "12288", str(picture))
@@ -146,7 +166,7 @@ def normalize_segment(source: Path, picture: Path, sound: Path, aspect: str,
         "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
     ]
     ffmpeg(*source_args, "-vn", "-af",
-           f"aresample=48000,aformat=channel_layouts=stereo,volume={volume / 100},"
+           f"aresample=48000,aformat=channel_layouts=stereo,volume={volume / 100},atempo={speed},"
            f"apad,atrim=end_sample={samples},asetpts=N/SR/TB",
            "-c:a", "pcm_s16le", str(sound))
     return frames
@@ -234,20 +254,24 @@ def assemble_cuts(directory: Path, scratch: Path, pictures: list[Path], sounds: 
     return stitched, native
 
 
-def mix_sound(directory: Path, state: dict, native: Path, scratch: Path, frames: int) -> Path:
+def mix_sound(directory: Path, state: dict, native: Path, scratch: Path, frames: int, shots: list[dict]) -> Path:
+    from workshop import production_policy
     plan = audio_mix(state)
     assets = {asset["id"]: asset for asset in state["library"] if asset["kind"] == "audio"}
     seconds = frames / FPS
-    layers = [{"path": str(native), "role": "sfx", "volume": plan["sourceVolume"] / 100}]
+    native_role = "speech" if production_policy.native_voice_windows(state, shots) else "sfx"
+    layers = [{"path": str(native), "role": native_role, "volume": plan["sourceVolume"] / 100}]
     for index, track in enumerate(plan["tracks"]):
         if track["at"] >= seconds or not track["volume"]:
             continue
         asset = assets[track["asset"]]
-        play_length = seconds - track["at"]
-        if not track["loop"]:
-            play_length = min(play_length, asset["seconds"])
+        play_length = production_policy.audio_track_end(track, asset, seconds) - track["at"]
+        if play_length <= 0:
+            continue
         prepared = scratch / f"layer-{index:02}.wav"
-        ffmpeg(*(["-stream_loop", "-1"] if track["loop"] else []), "-i", str(local(directory, asset["path"])),
+        ffmpeg(*(["-stream_loop", "-1"] if track["loop"] else []),
+               *(["-ss", str(track["inPoint"])] if track.get("inPoint") else []),
+               "-i", str(local(directory, asset["path"])),
                "-map", "0:a:0", "-vn", "-t", f"{play_length:.9f}", "-ar", "48000", "-ac", "2",
                "-c:a", "pcm_s24le", str(prepared))
         layers.append({
@@ -268,6 +292,161 @@ def mix_sound(directory: Path, state: dict, native: Path, scratch: Path, frames:
     if not result.success:
         raise WorkshopError(result.error or "Không phối được các nguồn âm thanh.")
     return output
+
+
+def mix_native_cues(directory, shots, timing, native, scratch):
+    sources = [(shot, entry) for shot, entry in zip(shots, timing["entries"]) if shot.get("nativeCue")]
+    if not sources:
+        return native
+    inputs = ["-i", str(native)]
+    filters = []
+    for index, (shot, entry) in enumerate(sources, 1):
+        cue = shot["nativeCue"]
+        at = entry["start"] / FPS + cue["offset"]
+        start = cue["start"] + max(0, -at)
+        duration = cue["end"] - start
+        if duration <= 0:
+            continue
+        inputs.extend(["-i", str(local(directory, selected_take(shot)["path"]))])
+        label = f"cue{index}"
+        fade_in = min(duration / 2, cue["fadeIn"])
+        fade_out = min(duration / 2, cue["fadeOut"])
+        delay = round(max(0, at) * SAMPLE_RATE)
+        filters.append(
+            f"[{len(inputs)//2-1}:a:0]atrim=start={start}:end={cue['end']},asetpts=PTS-STARTPTS,"
+            f"aresample={SAMPLE_RATE},aformat=channel_layouts=stereo,volume={shot.get('sourceVolume',100)/100},"
+            f"afade=t=in:d={fade_in:.8f},afade=t=out:st={duration-fade_out:.8f}:d={fade_out:.8f},"
+            f"adelay={delay}S:all=1[{label}]"
+        )
+    if not filters:
+        return native
+    labels = "".join("[" + row.rsplit("[", 1)[-1] for row in filters)
+    filters.append(f"[0:a]{labels}amix=inputs={len(filters)+1}:duration=first:normalize=0,"
+                   "alimiter=limit=0.89:level=0:latency=1[mix]")
+    output = scratch / "native-cues.wav"
+    ffmpeg(*inputs, "-filter_complex", ";".join(filters), "-map", "[mix]", "-c:a", "pcm_s24le", str(output))
+    return output
+
+
+def overlay_position(layer, axis, dimension, extent):
+    def position(value):
+        return max(0, min(dimension - extent, round(dimension * value / 100 - extent / 2)))
+    points = [(0, getattr(layer, axis), "linear")]
+    points.extend((key.at, getattr(key, axis), key.easing) for key in layer.keyframes)
+    expr = str(position(points[-1][1]))
+    for (start, a, _), (end, b, mode) in reversed(list(zip(points, points[1:]))):
+        if end <= start:
+            continue
+        t = f"clip((t-{layer.at+start:.8f})/{end-start:.8f},0,1)"
+        easing = t if mode == "linear" else f"({t}*{t}*(3-2*{t}))"
+        expr = f"if(lt(t,{layer.at+end:.8f}),{position(a)}+({position(b)-position(a)})*{easing},{expr})"
+    return expr
+
+
+def render_library_card(layer, width: int, height: int, directory: Path) -> Path:
+    from workshop.__main__ import app_browser
+    root = Path(os.environ.get("WORKSHOP_PHASE2_ROOT", ""))
+    browser = app_browser()
+    node = shutil.which("node")
+    if not node or not browser or not (root / "production/post/catalog.mjs").is_file():
+        raise WorkshopError("Composition cần Node, Chromium và Production Library đã cấu hình.", 503)
+    directory.mkdir()
+    settings = directory / "card.json"
+    frames = round(layer.end * FPS) - round(layer.at * FPS)
+    settings.write_text(json.dumps(dict(module=layer.composition.module, title=layer.text,
+        subtitle=layer.composition.subtitle, color=layer.color, width=width, height=height,
+        fps=FPS, frames=frames, browser=browser, transparent=layer.composition.transparent,
+        style=layer.composition.style.model_dump() if layer.composition.style else None)), encoding="utf-8")
+    output = directory / ("card.mov" if layer.composition.transparent else "card.mp4")
+    try:
+        result = subprocess.run([node, str(Path(__file__).with_name("post_composition.mjs")),
+                                 str(root.resolve()), str(settings), str(output)], capture_output=True,
+                                timeout=190, creationflags=CREATE_FLAGS)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise WorkshopError("Renderer composition không khởi động được hoặc hết thời gian.", 503) from exc
+    if result.returncode or not output.is_file():
+        reason = result.stderr.decode("utf-8", "replace").strip()
+        raise WorkshopError(f"Không thể render {layer.composition.module}: {reason[-900:]}", 503)
+    info = probe(output)
+    if (info["width"], info["height"], info["fps"], info["frames"]) != (width, height, FPS, frames):
+        raise WorkshopError("Composition sai kích thước, fps hoặc số frame.", 422)
+    return output
+
+
+def composite_post_layers(directory: Path, state: dict, source: Path, scratch: Path) -> Path:
+    from PIL import ImageDraw, ImageFont
+    from workshop import post
+    layers = [post.Overlay.model_validate(raw) for raw in state.get("postOverlays", [])]
+    if not layers:
+        return source
+    width, height = dimensions(state["aspect"])
+    inputs, filters = [], []
+    for index, layer in enumerate(layers, 1):
+        if layer.kind == "composition":
+            path = render_library_card(layer, width, height, scratch / f"card-{index}")
+            inputs.extend(["-i", str(path)])
+            start, end = round(layer.at * FPS), round(layer.end * FPS)
+            prev = "0:v" if index == 1 else f"layer{index-1}"
+            filters.extend([f"[{index}:v]setpts=PTS-STARTPTS+{start}/({FPS}*TB)[card{index}]",
+                            f"[{prev}][card{index}]overlay=eof_action=pass:"
+                            f"enable='gte(t,{start/FPS:.8f})*lt(t,{end/FPS:.8f})'[layer{index}]"])
+            continue
+        if layer.kind == "logo":
+            asset = next((a for a in state["library"] if a["id"] == layer.asset and a["role"] == "logo"), None)
+            if not asset:
+                raise WorkshopError("Lớp logo đã mất tệp nguồn.")
+            with Image.open(local(directory, asset["path"])) as image:
+                graphic = image.convert("RGBA")
+            limit = round(width * layer.size / 100)
+            graphic.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+        else:
+            size = round(min(width, height) * layer.size / 100)
+            font_dir = Path(os.environ.get("WINDIR", "")) / "Fonts"
+            filename = font_dir / ("georgia.ttf" if layer.font == "serif" else "segoeui.ttf")
+            while True:
+                font = ImageFont.truetype(str(filename), size) if filename.is_file() else ImageFont.load_default(size=size)
+                left, top, right, bottom = font.getbbox(layer.text, stroke_width=1)
+                if right - left < width * .86 or size <= 8:
+                    break
+                size -= 2
+            padding = max(6, size // 3)
+            graphic = Image.new("RGBA", (right-left+2*padding, bottom-top+2*padding))
+            draw = ImageDraw.Draw(graphic)
+            if layer.treatment == "panel" or (layer.kind == "cta" and layer.treatment == "default"):
+                draw.rounded_rectangle((0, 0, graphic.width-1, graphic.height-1), padding, fill=(15, 13, 11, 222))
+            draw.text((padding-left, padding-top), layer.text, font=font, fill=layer.color, stroke_width=1, stroke_fill=(0,0,0,160))
+        if layer.mask == "rounded":
+            from PIL import ImageChops
+            mask = Image.new("L", graphic.size)
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, graphic.width-1, graphic.height-1),
+                                                   min(graphic.size)//5, fill=255)
+            graphic.putalpha(ImageChops.multiply(graphic.getchannel("A"), mask))
+        path = scratch / f"overlay-{index}.png"
+        graphic.save(path)
+        animated_alpha = layer.fadeIn > 0 or layer.fadeOut > 0
+        inputs.extend([*(["-loop", "1", "-framerate", str(FPS)] if animated_alpha else []), "-i", str(path)])
+        x = overlay_position(layer, "x", width, graphic.width)
+        y = overlay_position(layer, "y", height, graphic.height)
+        target = f"layer{index}"
+        prev = "0:v" if index == 1 else f"layer{index-1}"
+        start, end = round(layer.at * FPS), round(layer.end * FPS)
+        image_label = f"{index}:v"
+        if animated_alpha:
+            fades = []
+            if layer.fadeIn:
+                fades.append(f"fade=t=in:st={layer.at:.8f}:d={layer.fadeIn:.8f}:alpha=1")
+            if layer.fadeOut:
+                fades.append(f"fade=t=out:st={layer.end-layer.fadeOut:.8f}:d={layer.fadeOut:.8f}:alpha=1")
+            filters.append(f"[{index}:v]format=rgba,{','.join(fades)}[alpha{index}]")
+            image_label = f"alpha{index}"
+        stop = ":shortest=1" if animated_alpha else ""
+        span = f"gte(t,{start/FPS:.8f})*lt(t,{end/FPS:.8f})"
+        filters.append(f"[{prev}][{image_label}]overlay=x='{x}':y='{y}'{stop}:enable='{span}'[{target}]")
+    rendered = scratch / "post-layers.mp4"
+    ffmpeg("-i", str(source), *inputs, "-filter_complex_threads", "1", "-filter_complex", ";".join(filters),
+           "-map", f"[layer{len(layers)}]", "-an", "-c:v", "libx264", "-threads", "4",
+           "-crf", "18", "-pix_fmt", "yuv420p", str(rendered))
+    return rendered
 
 
 def render_timeline(directory: Path, state: dict, shots: list[dict], output: Path, progress,
@@ -293,7 +472,8 @@ def render_timeline(directory: Path, state: dict, shots: list[dict], output: Pat
             sound = scratch / f"audio-{index:03}.wav"
             start, end = shot["trim"] or (0, take["seconds"])
             normalize_segment(local(directory, take["path"]), picture, sound,
-                              state["aspect"], start, end, take["audio"], shot.get("sourceVolume", 100))
+                              state["aspect"], start, end, take["audio"],
+                              0 if shot.get("nativeCue") else shot.get("sourceVolume", 100), finish=shot.get("finish"))
             pictures.append(picture)
             sounds.append(sound)
         progress(len(shots), "Ghép hình, phối tiếng và kiểm tra MP4")
@@ -301,6 +481,8 @@ def render_timeline(directory: Path, state: dict, shots: list[dict], output: Pat
             stitched, native = assemble_transitions(scratch, pictures, sounds, timing)
         else:
             stitched, native = assemble_cuts(directory, scratch, pictures, sounds)
+        native = mix_native_cues(directory, shots, timing, native, scratch)
+        stitched = composite_post_layers(directory, state, stitched, scratch)
         total = frames
         if branding:
             progress(len(shots), "Ghép logo thương hiệu vào phim")
@@ -313,7 +495,7 @@ def render_timeline(directory: Path, state: dict, shots: list[dict], output: Pat
                 native = padded
         ending = ["-af", f"afade=t=out:st={max(0.0, total / FPS - 0.6):.6f}:d=0.6"] if total > frames else []
         frames = total
-        sound = mix_sound(directory, state, native, scratch, frames)
+        sound = mix_sound(directory, state, native, scratch, frames, shots)
         inputs = ["-i", str(stitched), "-i", str(sound)]
         sub_mux = []
         if subtitle:
@@ -348,8 +530,12 @@ def export_cut(directory: Path, state: dict, shots: list[dict], label: str, prog
         applied = {"logo": branding["logo"]["id"], "watermark": branding["watermark"], "endCard": branding["endCard"]}
     else:       # a customer film that should carry a logo but has no logo file yet is flagged in the export list
         applied = {"missing": True} if state.get("brand") and (wanted["watermark"] or wanted["endCard"]) else None
+    from workshop import post
     return {
+        "postId": post.identity(state) if len(shots) == len([shot for shot in state["shots"] if not shot["omitted"]]) else None,
         "id": output_id, "label": label, "path": final_rel, "poster": poster_rel, "branding": applied,
+        "postGraphics": [{key: layer.get(key) for key in ("kind", "text", "asset", "at", "end", "composition")}
+                         for layer in state.get("postOverlays", [])],
         "seconds": data["seconds"], "frames": data["frames"], "subtitle": subtitle.get("preview") if subtitle else None,
         "srt": subtitle.get("path") if subtitle else None, "created": now(), "baseRevision": state["revision"],
         "subtitleLanguage": subtitle.get("language", "vi") if subtitle else None,

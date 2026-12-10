@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -160,10 +161,9 @@ def selected_take(shot: dict) -> dict | None:
 
 
 def cut_duration(shot: dict) -> float:
-    if shot.get("trim"):
-        return round(shot["trim"][1] - shot["trim"][0], 3)
     take = selected_take(shot)
-    return take["seconds"] if take else shot["seconds"]
+    start, end = shot.get("trim") or (0, take["seconds"] if take else shot["seconds"])
+    return (end - start) / (shot.get("finish") or {}).get("speed", 1)
 
 
 def active_shots(state: dict) -> list[dict]:
@@ -204,8 +204,18 @@ def audio_mix(state: dict) -> dict:
 
 
 def public_state(state: dict, running: bool = False) -> dict:
-    public = {key: value for key, value in state.items() if key != "vertexRuns"}
+    from workshop import post
+    public = {key: value for key, value in state.items() if key not in {"vertexRuns", "postUndo", "postRedo"}}
+    public["post"] = post.view(state)
     public["audioMix"] = audio_mix(state)
+    if state.get("intake"):
+        from workshop import content_plan, production_policy
+        public["contentPlanIssues"] = content_plan.review(state, state.get("contentPlan"))
+        public["storyboardIssues"] = production_policy.violations(state, active_shots(state), state.get("posting", ""))
+        proof_pending = not (state.get("brand") or {}).get("proofDetail")
+        public["coverage"] = [{**item, "source": "system" if item["kind"] == "hook" else "customer",
+                               "evidencePending": item["kind"] == "proof" and proof_pending}
+                              for item in state.get("coverage", [])]
     public["branding"] = brand.settings(state)      # logo placement in force (customer's choice, or the default)
     public["publishing"] = brand.publishing(state)  # where the film is posted and what to check when posting
     public["timeline"] = timeline(active_shots(state))
@@ -233,11 +243,60 @@ def poster_for(state: dict) -> str | None:
     return None
 
 
-def projects() -> list[dict]:
+def trash_path(pid: str) -> Path:
+    folder(pid)
+    root = PROJECTS_DIR / ".workshop-trash"
+    target = root / pid
+    if root.resolve() != PROJECTS_DIR.resolve() / root.name or target.resolve() != root.resolve() / pid:
+        raise WorkshopError("Đường dẫn thùng rác không hợp lệ.", 409)
+    return target
+
+
+def deletion_marker(pid: str) -> Path:
+    return trash_path(pid).with_name(f"{pid}.deleted.json")
+
+
+def trashed_or_deleted(pid: str) -> str | None:
+    if deletion_marker(pid).exists():
+        return "deleted"
+    if trash_path(pid).exists():
+        return "trash"
+    return None
+
+
+def change_lifecycle(pid: str, operation: str) -> None:
+    active, trash = folder(pid), trash_path(pid)
+    if active.resolve() != PROJECTS_DIR.resolve() / pid:
+        raise WorkshopError("Đường dẫn dự án không hợp lệ.", 409)
+    if operation == "trash":
+        load(pid)
+        if trash.exists() or deletion_marker(pid).exists():
+            raise WorkshopError("Đã có bản ghi thùng rác cho dự án.", 409)
+        trash.parent.mkdir(parents=True, exist_ok=True)
+        active.rename(trash)
+        return
+    if not (trash / "workshop.json").is_file() and not (
+        operation == "purge" and deletion_marker(pid).is_file() and trash.is_dir()
+    ):
+        raise WorkshopError("Không tìm thấy dự án trong thùng rác.", 404)
+    if operation == "restore":
+        if active.exists() or deletion_marker(pid).exists():
+            raise WorkshopError("Không thể khôi phục vì dự án đã tồn tại hoặc đã xác nhận xóa.", 409)
+        trash.rename(active)
+        return
+    if not deletion_marker(pid).exists():
+        write_json(deletion_marker(pid), {"deleted": now()})
+    shutil.rmtree(trash)
+
+
+def projects(*, trashed: bool = False) -> list[dict]:
     if not PROJECTS_DIR.exists():
         return []
     result = []
-    for marker in PROJECTS_DIR.glob("*/workshop.json"):
+    base = trash_path("probe").parent if trashed else PROJECTS_DIR
+    for marker in base.glob("*/workshop.json"):
+        if marker.parent.name.startswith("."):
+            continue
         if not marker.resolve().is_relative_to(PROJECTS_DIR.resolve()):
             continue
         state = read_workshop_state(marker)
@@ -248,6 +307,10 @@ def projects() -> list[dict]:
             "ready": sum(bool(selected_take(s)) for s in shots), "poster": poster_for(state),
             "exported": bool(state["exports"]), "demo": state.get("demo", False),
             "mode": state["mode"], "pipeline_type": state["pipeline_type"],
+            "videoType": (state.get("brand") or {}).get("videoType"),
+            "sourceCode": (state.get("intake") or {}).get("code"),
+            "status": ("exported" if state["exports"] else "new" if not shots else
+                       "editing" if state.get("approved") else "review"),
         })
     return sorted(result, key=lambda item: (item["demo"], item["updated"]), reverse=True)
 

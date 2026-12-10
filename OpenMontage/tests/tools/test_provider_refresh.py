@@ -314,19 +314,16 @@ def test_avatar_audio_is_exclusive():
 
 def test_gemini_dialogue_contract():
     tool = GeminiTTS()
-    result = tool.build_request(
-        {
-            "turns": [{"speaker": "Alice", "text": "Hi", "style": "whisper"}],
-            "speakers": [{"speaker": "Alice", "voice": "Kore"}],
-        }
-    )
-    assert (
-        result["generation_config"]["speech_config"]["speakers"][0]["voice"] == "Kore"
-    )
-    assert result["input"][0]["content"][0]["annotations"][0]["speaker"] == "Alice"
-    with pytest.raises(ValidationError):
+    result = tool.build_request({
+        "turns": [{"speaker": "Alice", "text": "Hi", "style": "whisper"}],
+        "speakers": [{"speaker": "Alice", "voice": "Kore"}, {"speaker": "Bob", "voice": "Charon"}],
+    })
+    speech = result["generationConfig"]["speechConfig"]["multiSpeakerVoiceConfig"]
+    assert speech["speakerVoiceConfigs"][0]["voiceConfig"]["voice"] == "Kore"
+    assert result["contents"][0]["parts"][0]["speechMetadata"] == {"speaker": "Alice", "style": "whisper"}
+    with pytest.raises(ValueError):
         tool.build_request(
-            {"turns": [{"speaker": "Unknown", "text": "Hi"}], "speakers": []}
+            {"turns": [{"speaker": "Unknown", "text": "Hi"}], "speakers": [{"speaker": "Alice", "voice": "Kore"}]}
         )
 
 
@@ -581,28 +578,34 @@ def test_gemini_voice_library_is_read_only(monkeypatch):
     assert request.call_args.args[0] == "GET"
 
 
-def test_gemini_tts_keeps_client_alive_during_request(monkeypatch, tmp_path):
-    import weakref
-    import tools.google_credentials as creds
-
-    class Interactions:
-        def __init__(self, client):
-            self._client = weakref.ref(client)
-
-        def create(self, **request):
-            if self._client() is None:
-                raise RuntimeError("client has been closed")
-            return SimpleNamespace(output_audio=SimpleNamespace(data=b"RIFFwav"))
+@pytest.mark.parametrize("finish_reason", ["STOP", "MAX_TOKENS"])
+def test_gemini_tts_vertex_response(monkeypatch, tmp_path, finish_reason):
+    from workshop import vertex
+    import wave
 
     class Client:
-        def __init__(self):
-            self.interactions = Interactions(self)
+        project = "test-project"
 
-    monkeypatch.setattr(creds, "get_genai_client", lambda **_: Client())
+        def call(self, method, url, payload, **options):
+            assert method == "POST" and options["submit"]
+            assert url.endswith("/locations/global/publishers/google/models/gemini-3.8-flash-tts:generateContent")
+            assert payload["contents"][0]["parts"] == [
+                {"text": "Xin chào", "speechMetadata": {"style": "Giọng miền Trung"}}
+            ]
+            assert payload["generationConfig"]["speechConfig"] == {"voiceConfig": {"voice": "Kore"}}
+            return {"candidates": [{"finishReason": finish_reason, "content": {"parts": [
+                {"inlineData": {"mimeType": "audio/L16;rate=24000", "data": "AAA="}}
+            ]}}]}
+
+    monkeypatch.setattr(vertex, "VertexClient", lambda settings: Client())
     out = tmp_path / "speech.wav"
-    result = GeminiTTS().execute({"text": "Hola", "output_path": str(out)})
-    assert result.success, result.error
-    assert out.read_bytes() == b"RIFFwav"
+    result = GeminiTTS().execute({"text": "Xin chào", "style": "Giọng miền Trung", "output_path": str(out)})
+    if finish_reason == "MAX_TOKENS":
+        assert not result.success and "MAX_TOKENS" in result.error and not out.exists()
+    else:
+        assert result.success, result.error
+        with wave.open(str(out)) as audio:
+            assert (audio.getframerate(), audio.getnframes()) == (24000, 1)
 
 
 def test_unknown_price_preflight_is_not_free(monkeypatch):

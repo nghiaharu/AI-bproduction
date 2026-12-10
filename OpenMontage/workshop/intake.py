@@ -137,6 +137,11 @@ def _create(package: dict) -> dict:
     project_id = _project_id(str(listing.get("project_id", "")), listing.get("package_version", 1))
     title = (str(snapshot.get("khach", {}).get("ten_du_an") or "").strip() or listing.get("project_id") or "Hồ sơ B Productions")[:140]
     with jobs.LOCK:
+        lifecycle = project.trashed_or_deleted(project_id)
+        if lifecycle == "trash":
+            raise WorkshopError("Dự án đang ở thùng rác Xưởng. Hãy khôi phục trước khi gửi lại.", 409)
+        if lifecycle == "deleted":
+            raise WorkshopError("Dự án của phiên bản hồ sơ này đã bị xóa vĩnh viễn trong Xưởng.", 409)
         try:
             directory, state = project.load(project_id)
         except WorkshopError:
@@ -186,6 +191,8 @@ def _create(package: dict) -> dict:
             state["branding"] = brand.branding_defaults(state["brand"], state["aspect"], state["duration"])
             # The requirement list is on screen from the start; the storyboard later reports the shot for each item.
             state["coverage"] = brand.read_coverage(state, [], [])
+            from workshop.order_analysis import analyze_snapshot
+            state["orderAnalysis"] = analyze_snapshot(snapshot)
             # The project starts with the production task worked out from the answers, not with the form itself.
             detailed = brand.production_brief(state, snapshot, listing, PACKAGE, package["brief"])
             state["brief"] = detailed if len(detailed) <= BRIEF_LIMIT else (

@@ -26,7 +26,7 @@ function fullHeader(title, subtitle, tools = "") {
     <div class="actions">${tools}</div></header>`;
 }
 function waiting(text) {
-  return `<div class="initial"><span class="spinner"></span> ${escape(text)}</div>`;
+  return `<div class="initial" role="status"><span class="spinner" aria-hidden="true"></span> ${escape(text)}</div>`;
 }
 function row(title, detail, actions, extra = "") {
   return `<article class="full-row"><div><strong>${escape(title)}</strong>${detail ? `<p>${escape(detail)}</p>` : ""}${extra}</div>
@@ -89,7 +89,7 @@ function fullLibrary(p) {
   return fullHeader("OpenMontage",headline,button("Hướng dẫn Agent","full-guide",{glyph:"text",kind:"ghost",value:"AGENT_GUIDE.md"})) +
     (p ? jobView(p) : "") + `<section class="panel">
     <nav class="full-tabs" aria-label="Thư viện OpenMontage">
-      ${Object.entries(fullTabs).map(([key,label])=>`<button type="button" class="${key===fullState.tab?"active":""}" data-action="full-tab" data-value="${key}">${label}</button>`).join("")}
+      ${Object.entries(fullTabs).map(([key,label])=>`<button type="button" class="${key===fullState.tab?"active":""}" data-action="full-tab" data-value="${key}" aria-pressed="${key===fullState.tab}">${label}</button>`).join("")}
     </nav><div class="full-body">
       ${engines && ["tools","pipelines"].includes(fullState.tab) ? `<div class="full-runtime">
         ${order.map(([key,label])=>`<span class="chip ${engines[key]?"":"pending"}">${label} · ${engines[key]?"Sẵn sàng":"Cần thiết lập"}</span>`).join("")}
@@ -185,7 +185,7 @@ function nativeView(p) {
       : (notebook ? '<p class="hint">Chọn Agent và gửi yêu cầu cho dự án này.</p>' : "")}</div>
       <form id="native-chat" class="full-compose">
         ${agentControls(agent)}
-        ${textarea("Yêu cầu cho Agent","prompt",fullState.prompt ?? (!notebook?.messages.length?p.brief:""), "required minlength=2 maxlength=35000")}
+        ${textarea("Yêu cầu cho Agent","prompt",fullState.prompt ?? (!notebook?.messages.length?(p.intake ? "Soạn phương án Nội dung phim theo hồ sơ khách hàng và định tuyến Phase 2." : p.brief):""), "required minlength=2 maxlength=35000")}
         <div class="actions"><button type="submit" class="btn primary" ${working() || !notebook || !fullState.agents?.[agent]?.ready?"disabled":""}>${icon("sparkle")}Gửi Agent</button>
         ${button("Lượt công cụ","full-runs",{kind:"ghost",small:true})}</div>
       </form>

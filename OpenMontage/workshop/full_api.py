@@ -9,8 +9,46 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.datastructures import UploadFile
 
 from lib.checkpoint import read_checkpoint, write_checkpoint
-from workshop import agent_backends, full_agent, full_catalog, full_tools, jobs, llm, project, vertex
+from workshop import agent_backends, full_agent, full_catalog, full_tools, jobs, llm, music, production_policy, project, vertex
 from workshop.project import WorkshopError
+
+
+def order_audio_input(state, kind):
+    if kind == "music":
+        return "google_music", music.inputs(state)
+    production_policy.require_plan(state, storyboard=True)
+    brand = state.get("brand") or {}
+    plan = state.get("contentPlan") or {}
+    shots = project.active_shots(state)
+    if not shots:
+        raise WorkshopError("Cần storyboard để chuẩn bị âm thanh.", 409)
+    verified = production_policy.native_voice_windows(state, shots)
+    pending = [shot for shot in shots if shot["id"] not in verified and (shot.get("dialogue") or "").strip()]
+    if not pending or plan.get("voiceMode") == "none":
+        raise WorkshopError("Không có lời dẫn cần tạo thêm; kiểm tra Native Audio trong mục Phối âm.", 409)
+    if any(t["role"] in {"speech", "voice"} and t.get("volume") for t in project.audio_mix(state)["tracks"]):
+        raise WorkshopError("Timeline đã có lớp lời. Kiểm tra hoặc tắt lớp đó trước khi chuẩn bị bản thay thế.", 409)
+    text = "\n".join(shot["dialogue"].strip() for shot in pending)
+    voice = brand.get("voice") or "tiếng Việt theo phương án đã duyệt"
+    from tools.audio.gemini_tts import MODEL
+
+    return "gemini_tts", {
+        "model_id": MODEL,
+        "text": text, "voice_id": "Charon" if "giong nam" in production_policy.normalize(voice) else "Kore",
+        "style": (f"Đọc đúng nguyên văn bằng {voice}. Không đọc chỉ dẫn. Ưu tiên phát âm đúng tên thương hiệu, "
+                  "giữ cảm xúc và giọng vùng miền đã duyệt, chuyển câu tự nhiên, đọc hết câu cuối, không thêm tiếng hoặc nhạc."),
+        "output_path": f"artifacts/approved-voice-{project.make_id()}.wav",
+    }
+
+
+def prepare_narration(directory, state):
+    name, inputs = order_audio_input(state, "voice")
+    for receipt in full_tools.history(directory):
+        if receipt["name"] == name and receipt["status"] == "prepared" and all(
+            receipt["inputs"].get(key) == value for key, value in inputs.items() if key != "output_path"
+        ):
+            return receipt
+    return full_tools.prepare(directory, name, inputs)
 
 
 class Payload(BaseModel):
@@ -45,8 +83,12 @@ def saved_agent(state: dict) -> str:
 
 class ChatInput(Payload):
     prompt: str = Field(min_length=2, max_length=35_000)
+    allow_media_review: bool = False
     agent: AgentName | None = None
     gemini_model: str | None = Field(default=None, max_length=80)
+    post_model: str | None = Field(default=None, max_length=80)
+    post_thinking: Literal["LOW", "MEDIUM", "HIGH"] | None = None
+    post_comparison: bool = False
 
 
 class ClaudeKeyInput(Payload):
@@ -91,7 +133,7 @@ def notebook(directory: Path, state: dict) -> dict:
     ]
     return {"pipeline": pipeline["name"], "agent": saved_agent(state), "geminiModel": state.get("geminiModel"),
             "stages": stages, "messages": full_agent.messages(directory)[-24:],
-            "renders": renders}
+            "renders": renders, "productionContext": full_catalog.production_context(state)}
 
 
 def authorize_stage(directory: Path, state: dict, payload: GateInput) -> dict:
@@ -234,13 +276,27 @@ def register(app, add_upload):
         with jobs.LOCK:
             jobs.require_idle(pid)
             directory, state = project.load(pid)
+            if payload.prompt.startswith("Yêu cầu từ bảng Hậu kỳ của Xưởng."):
+                from workshop import post_agent
+                settings = state.get("postAgent") or {}
+                model = payload.post_model or settings.get("model") or post_agent.DEFAULT_MODEL
+                thinking = payload.post_thinking or settings.get("thinking") or "MEDIUM"
+                if model not in post_agent.MODELS:
+                    raise WorkshopError("Hãy chọn model được hỗ trợ cho Agent hậu kỳ.", 422)
+                if not payload.post_comparison:
+                    state["postAgent"] = {"model":model,"thinking":thinking}
+                work = post_agent.work_for(directory,state,payload.prompt,model,thinking,
+                                           payload.allow_media_review,payload.post_comparison,
+                                           fallback=not payload.post_comparison)
+                job = jobs.begin(directory,state,"openmontage-agent",1,"Đang mở Agent hậu kỳ",work)
+                return {"job":job}
             agent = payload.agent or saved_agent(state)
             gemini_model = None
             if agent == "gemini":
                 gemini_model = agent_backends.select_gemini_model(payload.gemini_model or state.get("geminiModel"))
                 state["geminiModel"] = gemini_model
             work = full_agent.run_chat(directory, state, payload.prompt, agent, agent_call,
-                                      gemini_model=gemini_model)
+                                      gemini_model=gemini_model, allow_media_review=payload.allow_media_review)
             state["agent"] = agent
             job = jobs.begin(directory, state, "openmontage-agent", 1,
                              f"Đang mở {agent_backends.LABELS[agent]}", work)
@@ -266,6 +322,22 @@ def register(app, add_upload):
         directory, _ = project.load(pid)
         return full_tools.receipt(directory, rid)
 
+    @app.post("/workshop/api/projects/{pid}/audio/prepare/{kind}", status_code=201)
+    def prepare_order_audio(pid: str, kind: Literal["music", "voice"], regenerate: bool = False):
+        directory, state = project.load(pid)
+        jobs.require_idle(pid)
+        if kind == "music":
+            music.validate_start(state, {"inputs": music.inputs(state)})
+            return music.prepare(directory, state, regenerate=regenerate)
+        return prepare_narration(directory, state)
+
+    @app.post("/workshop/api/projects/{pid}/audio/voice-segment/{track_id}", status_code=201)
+    def prepare_voice_segment(pid: str, track_id: str):
+        from workshop import narration
+        directory, state = project.load(pid)
+        jobs.require_idle(pid)
+        return narration.prepare_segment(directory, state, track_id)
+
     @app.post("/workshop/api/projects/{pid}/full/runs", status_code=201)
     def prepare_run(pid: str, payload: ToolInput):
         directory, _ = project.load(pid)
@@ -278,8 +350,20 @@ def register(app, add_upload):
             jobs.require_idle(pid)
             directory, state = project.load(pid)
             saved = full_tools.receipt(directory, rid)
+            from workshop import production_policy
+            if not recover and saved.get("external"):
+                production_policy.require_plan(state)
+            if not recover and state.get("intake") and saved["name"] in {"workshop_vertex_image", "workshop_vertex_video"}:
+                raise WorkshopError("Dùng thao tác tạo tại góc quay trong Storyboard để giữ ràng buộc Order.", 409)
+            if not recover and saved["name"] in {"video_compose", "hyperframes_compose"}:
+                production_policy.require_plan(state, storyboard=True)
+                production_policy.require_valid(state)
+            if not recover and saved["name"] in {"video_compose", "hyperframes_compose"}:
+                production_policy.require_voice_track(state)
             if recover and not saved["canRecover"]:
                 raise WorkshopError("Biên nhận này chưa có mã Vertex có thể lấy lại.", 409)
+            if music.managed(saved):
+                music.validate_start(state, saved)
             if not recover and saved["status"] != "prepared":
                 raise WorkshopError("Lượt này đã được gửi. Xem biên nhận hiện có.", 409)
 
@@ -287,6 +371,24 @@ def register(app, add_upload):
                 done = full_tools.run(directory, rid, confirmed=True, recover=recover)
                 if done["status"] != "done":
                     raise WorkshopError(done.get("error") or done.get("result", {}).get("error") or "Công cụ kết thúc với lỗi.")
+                if music.managed(done):
+                    with jobs.LOCK:
+                        _, current = project.load(pid)
+                        music.validate_start(current, done)
+                        music.place(directory, current, done)
+                        project.save(directory, current)
+                    return "Đã tạo nhạc Lyria và đặt vào timeline"
+                output = done["inputs"].get("output_path", "")
+                if done["name"] == "gemini_tts" and output.startswith(("artifacts/approved-voice-", "artifacts/voice-segment-")):
+                    from workshop import narration
+                    with jobs.LOCK:
+                        _, current = project.load(pid)
+                        if output.startswith("artifacts/voice-segment-"):
+                            narration.replace_segment(directory, current, done)
+                        else:
+                            narration.place(directory, current, done)
+                        project.save(directory, current)
+                    return "Đã đồng bộ lời dẫn vào timeline"
                 jobs.adopt_renders(directory, pid, done)
                 return f"{saved['name']} đã hoàn tất"
 

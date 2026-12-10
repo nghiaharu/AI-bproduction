@@ -50,6 +50,7 @@ const models = {
   "gemini-omni-1.2-flash": "Gemini Omni 1.2 Flash",
   "veo-3.1-fast-generate-001": "Veo 3.1 Fast",
   "veo-3.1-generate-001": "Veo 3.1",
+  "gemini-nano-banana-3": "Nano Banana 3",
   "gemini-nano-banana-2.1": "Nano Banana 2.1",
 };
 const textFields = {
@@ -90,6 +91,10 @@ function fmtShort(seconds) {
 }
 function chosen(shot) { return shot?.takes.find(take => take.id === shot.selected); }
 function duration(shot) { return shot.trim ? shot.trim[1] - shot.trim[0] : (chosen(shot)?.seconds ?? shot.seconds); }
+function musicTerms(id) {
+  const source = state.project.library.find(asset => asset.id === id)?.musicGeneration;
+  return source?.terms && source?.model ? `Google Cloud Vertex AI ${source.model} · ${source.terms}` : "";
+}
 function audioMix() { return state.project.audioMix || {sourceVolume:100,duckMusic:true,normalize:false,tracks:[]}; }
 function selectShot() {
   const shots = state.project?.shots || [];
@@ -175,31 +180,100 @@ function topbar() {
     <span class="top-divider"></span>${mini("settings", "Kết nối và cài đặt", "settings")}</div>`;
 }
 
+const projectLabels = {new:"Mới nhận",review:"Chờ duyệt storyboard",editing:"Đang dựng",exported:"Đã có bản xuất"};
+const manager = {trash:false, items:[], query:"", status:"", type:"", sort:"recent"};
+const projectSearchKey = value => String(value ?? "").toLocaleLowerCase("vi").normalize("NFD")
+  .replace(/\p{M}/gu,"").replace(/đ/g,"d");
+
+function managerRows() {
+  const query = projectSearchKey(manager.query.trim());
+  const rows = manager.items.filter(p =>
+    projectSearchKey([p.title,p.id,p.sourceCode].join(" ")).includes(query) &&
+    (!manager.status || p.status === manager.status) &&
+    (!manager.type || (p.videoType || "Chưa phân loại") === manager.type));
+  rows.sort((a,b) => manager.sort === "title" ? a.title.localeCompare(b.title,"vi")
+    : (manager.sort === "oldest" ? 1 : -1) * String(a.updated).localeCompare(String(b.updated)));
+  selector("#managed-count").textContent = `${rows.length} dự án`;
+  selector("#managed-items").innerHTML = rows.map(p => `<article class="full-row">
+    <div><strong>${escape(p.title)}</strong>
+    <p>${escape([p.sourceCode,p.videoType || "Chưa phân loại",projectLabels[p.status]].filter(Boolean).join(" · "))}</p></div>
+    <div class="actions">${manager.trash
+      ? button("Khôi phục","project-restore",{value:p.id}) + button("Xóa vĩnh viễn","project-purge",{value:p.id,kind:"danger"})
+      : `<a href="${projectUrl(p.id)}" class="btn secondary" data-action="open-project" data-value="${escape(p.id)}">Mở dự án</a>` +
+        button("Chuyển vào thùng rác","project-trash",{value:p.id,kind:"ghost"})}</div></article>`).join("")
+    || '<p class="hint">Không có dự án phù hợp.</p>';
+}
+
+function projectManagerView() {
+  const types = [...new Set(manager.items.map(p => p.videoType || "Chưa phân loại"))].sort((a,b) => a.localeCompare(b,"vi"));
+  return `<header class="project-head"><div><h1>Quản lý dự án</h1></div>
+    ${button("Tạo dự án","new-project",{glyph:"plus",kind:"primary"})}</header>
+    <section class="panel">
+      <nav class="full-tabs" aria-label="Danh sách dự án">
+        <button type="button" data-action="project-manager" data-value="active" aria-pressed="${!manager.trash}" class="${manager.trash ? "" : "active"}">Dự án</button>
+        <button type="button" data-action="project-manager" data-value="trash" aria-pressed="${manager.trash}" class="${manager.trash ? "active" : ""}">Thùng rác</button>
+      </nav>
+      <div class="full-body"><div class="full-filter" id="managed-controls">
+        <label>Tìm dự án <input type="search" data-filter="query" value="${escape(manager.query)}" placeholder="Tên hoặc mã hồ sơ"></label>
+        <label>Trạng thái <select data-filter="status">${optionList([["","Tất cả"],...Object.entries(projectLabels)],manager.status)}</select></label>
+        <label>Loại video <select data-filter="type">${optionList([["","Tất cả"],...types.map(t=>[t,t])],manager.type)}</select></label>
+        <label>Sắp xếp <select data-filter="sort">${optionList([["recent","Mới cập nhật"],["oldest","Cũ nhất"],["title","Tên A–Z"]],manager.sort)}</select></label>
+      </div><p class="hint" id="managed-count" role="status"></p><div class="full-list" id="managed-items"></div></div>
+    </section>`;
+}
+
+async function openManager(trash = false) {
+  const items = await api(trash ? "/projects?trashed=true" : "/projects");
+  if (manager.trash !== trash) Object.assign(manager,{query:"",status:"",type:""});
+  Object.assign(manager,{trash,items});
+  if (!items.some(p => (p.videoType || "Chưa phân loại") === manager.type)) manager.type = "";
+  state.panel = "project-manager";
+  render();
+  main.focus();
+}
+
+async function changeProjectLifecycle(id, operation) {
+  if (operation === "purge" && !window.confirm("Xóa vĩnh viễn dự án trong Xưởng? Hành động này không thể hoàn tác.")) return;
+  await api(`/projects/${encodeURIComponent(id)}/lifecycle/${operation}`,{method:"POST"});
+  if (state.project?.id === id && operation === "trash") {
+    state.project = null;
+    window.clearTimeout(state.poll);
+    history.replaceState({}, "", "/workshop");
+  }
+  await refreshProjects();
+  await openManager(manager.trash);
+  toast({trash:"Đã chuyển dự án vào thùng rác",restore:"Đã khôi phục dự án",purge:"Đã xóa dự án trong Xưởng"}[operation]);
+}
+
 function sidebarView() {
   const navigation = [
     ["production", "Agent sản xuất", "sparkle", null],
+    ["content", "Nội dung phim", "text", null],
     ["storyboard", "Storyboard", "film", state.project?.shots.length],
     ["library", "Thư viện", "library", state.project?.library.length],
     ["audio", "Âm thanh", "volume", state.project?.library.filter(a => a.kind === "audio").length],
+    ["post", "Hậu kỳ", "sliders", null],
     ["exports", "Bản xuất", "download", state.project?.exports.length],
   ];
   sidebar.innerHTML = `<section class="side-section">
-      <div class="side-title">Dự án ${mini("plus", "Tạo dự án", "new-project", true)}</div>
-      <div class="side-list">${state.projects.map(p => `<a class="project-link ${p.id === state.project?.id ? "active" : ""}"
+      <div class="side-title">Dự án</div>
+      <button class="nav-btn ${state.panel === "project-manager" ? "active" : ""}" type="button" data-action="project-manager" ${state.panel === "project-manager" ? 'aria-current="page"' : ""}>${icon("grid")} Quản lý dự án</button>
+      ${state.projects.length ? button("Tạo dự án", "new-project", {glyph:"plus",kind:"secondary",small:true}) : ""}
+      <div class="side-list">${!state.projects.length ? '<p class="side-empty">Chưa có dự án.</p>' : ""}${state.projects.map(p => `<a class="project-link ${p.id === state.project?.id ? "active" : ""}"
           href="${projectUrl(p.id)}" data-action="open-project" data-value="${p.id}" title="${escape(p.title)}"
           ${p.id === state.project?.id ? 'aria-current="page"' : ""}>
-        ${p.poster ? `<img src="${urlMedia(p.id,p.poster)}" alt="">` : `<span class="project-tile">${icon("film")}</span>`}
+        ${p.poster ? `<img src="${urlMedia(p.id,p.poster)}" alt="" loading="lazy">` : `<span class="project-tile">${icon("film")}</span>`}
         <div><strong>${escape(p.title)}</strong><small>${p.demo ? "Bản dựng Ariyana" : p.shotCount ? `${p.shotCount} góc quay` : "Dự án mới"}</small></div>
       </a>`).join("")}</div>
     </section>${state.project ? `<nav class="side-nav" aria-label="Sản xuất">
       <div class="side-title">Sản xuất</div>
       ${navigation.map(([key,label,glyph,count]) => `<button class="nav-btn ${key === state.panel ? "active" : ""}" type="button"
-       data-action="panel" data-value="${key}" ${key === state.panel ? 'aria-current="page"' : ""}>${icon(glyph)}${label}<span class="nav-count">${count || "0"}</span></button>`).join("")}
+       data-action="panel" data-value="${key}" ${key === state.panel ? 'aria-current="page"' : ""}>${icon(glyph)}${label}${count == null ? "" : `<span class="nav-count" aria-hidden="true">${count}</span>`}</button>`).join("")}
     </nav>` : ""}
     <nav class="side-nav full-navigation" aria-label="OpenMontage">
       <div class="side-title">OpenMontage</div>
-      <button type="button" class="nav-btn ${state.panel === "full" ? "active" : ""}" data-action="full">${icon("grid")} Pipeline &amp; Skills</button>
-      ${state.project ? `<button type="button" class="nav-btn ${state.panel === "full-runs" ? "active" : ""}" data-action="full-runs">${icon("code")} Lượt công cụ</button>` : ""}
+      <button type="button" class="nav-btn ${state.panel === "full" ? "active" : ""}" data-action="full" ${state.panel === "full" ? 'aria-current="page"' : ""}>${icon("grid")} Pipeline &amp; Skills</button>
+      ${state.project ? `<button type="button" class="nav-btn ${state.panel === "full-runs" ? "active" : ""}" data-action="full-runs" ${state.panel === "full-runs" ? 'aria-current="page"' : ""}>${icon("code")} Lượt công cụ</button>` : ""}
     </nav>
     <div class="side-bottom">
       ${state.project ? `<a class="nav-btn" target="_blank" rel="noopener" href="/p/${state.project.id}">${icon("arrow")} Mở Backlot</a>` : ""}
@@ -210,6 +284,7 @@ function sidebarView() {
 function jobView(p) {
   const j = p.job;
   if (j?.state === "running") return `<div class="notice"><div class="notice-line"><strong>${escape(j.detail)}</strong><span class="spinner" aria-label="Đang chạy"></span></div><progress class="job-progress" value="${j.done}" max="${j.total}">${j.done} / ${j.total}</progress></div>`;
+  if (j?.kind === "plan" && (j.error || j.state === "interrupted")) return `<div class="notice error" role="alert"><strong>Lập storyboard thất bại</strong><p>${escape(j.error || "Tác vụ bị gián đoạn.")}</p><p>${p.shots.length ? "Storyboard đang hiển thị là bản đã lưu trước lượt này." : "Lượt này chưa lưu storyboard."}</p></div>`;
   if (j?.error || j?.state === "interrupted") return `<div class="notice error"><strong>${escape(j.detail)}</strong><p>${escape(j.error || "Hãy mở góc quay để lấy kết quả theo mã Vertex đã lưu.")}</p></div>`;
   if (p.recoveries.length) return `<div class="notice warning"><strong>Có lượt Vertex chờ lấy kết quả</strong><p>Chọn góc quay tương ứng trong storyboard.</p></div>`;
   return "";
@@ -248,9 +323,9 @@ function playerView(p, shot) {
   const lang = item?.subtitleLanguage || "vi";
   return `<section class="panel viewer" aria-label="Xem trước video">
     <header class="panel-head"><h2 class="viewer-title">${icon("film")} Màn hình xem trước</h2>
-      <div class="segmented" aria-label="Nguồn xem">
-        <button type="button" data-action="viewer" data-value="film" class="${full ? "active" : ""}" ${output ? "" : "disabled"}>Cả phim</button>
-        <button type="button" data-action="viewer" data-value="shot" class="${full ? "" : "active"}">Góc quay</button>
+      <div class="segmented" role="group" aria-label="Nguồn xem">
+        <button type="button" data-action="viewer" data-value="film" aria-pressed="${Boolean(full)}" class="${full ? "active" : ""}" ${output ? "" : "disabled"}>Cả phim</button>
+        <button type="button" data-action="viewer" data-value="shot" aria-pressed="${!full}" class="${full ? "" : "active"}">Góc quay</button>
       </div></header>
     <div class="screen" id="screen">
       ${source ? `<video id="player" preload="metadata" playsinline tabindex="0" aria-label="${escape(outputTitle)}"
@@ -291,7 +366,7 @@ function inspectorView(p, s) {
     return `<button type="button" data-action="${action}" data-value="${value}" ${dis ? "disabled" : ""}>${text}</button>`;
   }
   return `<aside class="panel inspector" aria-label="Chi tiết góc quay">
-    <div class="inspector-heading"><span class="section-label">${escape(s.id)} <span class="sep">/</span> Cảnh ${escape(s.scene.split("-").at(-1))}</span>
+    <div class="inspector-heading"><span class="section-label">${escape(s.id)} <span class="sep">/</span> Cảnh ${escape(s.scene.split("-").at(-1))}${s.beatId ? ` · Đoạn ${escape(s.beatId)}` : ""}</span>
       <span class="chip ${s.omitted ? "muted" : isSelected ? "" : "pending"}">${isSelected && !s.omitted ? icon("check").replace('viewBox','style="width:11px;height:11px" viewBox') : ""}${status}</span>
     </div>
     <h2>${escape(s.title)}</h2>
@@ -315,7 +390,7 @@ function inspectorView(p, s) {
       <details class="inspect-menu"><summary class="icon-btn small" aria-label="Thêm thao tác" title="Thêm thao tác">${icon("dots")}</summary>
         <div class="menu-drop">
           ${menu("Nhập take", "upload-take")}
-          ${p.mode === "ai" || s.action ? menu("Tạo khung đầu", "quote", "frame") + menu("Tạo clip mới", "quote", "take") : ""}
+          ${p.mode === "ai" || s.action ? menu("Tạo ảnh khung hình", "quote", "frame") + menu("Tạo clip mới", "quote", "take") : ""}
           ${isSelected ? menu("Cắt đoạn đang dùng", "trim") : ""}
           ${isSelected ? menu("Tách góc tại một điểm", "split") : ""}
           ${chosen(s)?.audio ? menu("Mức tiếng gốc", "shot-audio") + menu("Tách tiếng take", "extract-audio") : ""}
@@ -357,7 +432,8 @@ function catalog(p) {
     ${p.library.length ? `<div class="grid">${p.library.map(a => `<article class="media-card">
       <button type="button" class="media-art${a.role === "logo" ? " logo-art" : ""}" data-action="asset-view" data-value="${a.id}" aria-label="Mở ${escape(a.name)}">
       ${a.kind === "image" ? imageArt(a.path) : icon("text")}</button>
-      <div class="card-body"><strong title="${escape(a.name)}">${escape(a.name)}</strong><small>${escape(roles[a.role]?.[0])}</small></div>
+      <div class="card-body"><strong title="${escape(a.name)}">${escape(a.name)}</strong><small>${escape(roles[a.role]?.[0])}</small>
+      ${a.quality ? `<p class="hint">QC · ${escape(a.quality.status)} · ${escape(a.quality.summary || "")}</p>` : ""}</div>
     </article>`).join("")}</div>` : '<p class="timeline-empty">Bạn có thể nhập ảnh sản phẩm, logo, character sheet, bối cảnh, kịch bản, nhạc và phụ đề.</p>'}</section>`;
 }
 
@@ -385,7 +461,7 @@ function coverageBox(p) {
   const c = coverageStatus(p);
   if (!c.items.length) return "";
   const chip = !c.planned ? '<span class="chip pending">Chờ storyboard</span>'
-    : c.missing.length ? `<span class="chip alert">${c.missing.length} mục chưa thể hiện</span>` : `<span class="chip ok">Đủ ${c.items.length} mục</span>`;
+    : `<span class="chip ${(p.storyboardIssues || []).length ? "alert" : "muted"}">Đã gắn góc: ${c.items.length - c.missing.length}/${c.items.length} · Chờ chứng cứ: ${c.items.filter(item=>item.evidencePending).length}</span>`;
   return `<details class="panel brand-box coverage-box" data-box="coverage" ${(state.boxes.coverage ?? true) ? "open" : ""}>
     <summary>Yêu cầu của khách trong phim <span class="brand-status">${chip}</span></summary>
     <ul class="coverage-list">${c.items.map(item => `<li class="${c.planned && !item.shots.length ? "missing" : ""}">
@@ -475,9 +551,13 @@ function audioView(p) {
   const files = p.library.filter(a => a.kind === "audio");
   return `${musicDirection(p)}<section class="panel catalog">
     <header class="section-head"><h2>Phối âm thanh</h2><div class="actions">
+      ${!brandStatus(p).noMusic && p.intake ? button(files.some(asset => asset.musicGeneration) ? "Tạo lại" : "Tạo nhạc AI", "generate-bgm", {small:true,disabled:working()}) : ""}
+      ${p.intake && p.shots.some(shot => !shot.omitted && shot.dialogue?.trim()) ? button("Chuẩn bị lời dẫn AI", "prepare-order-audio", {small:true,value:"voice",disabled:working()}) : ""}
       ${button("Thiết lập phối", "mix-settings", {glyph:"settings",small:true,disabled:working()})}
       ${button("Thêm lớp", "new-track", {glyph:"plus",small:true,kind:"secondary",disabled:working() || !files.length})}
     </div></header>
+    ${p.bgmPreparationError ? `<p class="hint">${escape(p.bgmPreparationError)}</p>` : ""}
+    ${Object.values(p.automatedFinish || {}).filter(step=>step.error).map(step=>`<p class="hint">${escape(step.error)}</p>`).join("")}
     <div class="mix-summary"><span>Tiếng clip <strong>${mix.sourceVolume}%</strong></span>
       <span>Hạ nhạc khi có thoại <strong>${mix.duckMusic ? "Bật" : "Tắt"}</strong></span>
       <span>Chuẩn hóa <strong>${mix.normalize ? "−16 LUFS" : "Tắt"}</strong></span></div>
@@ -486,7 +566,9 @@ function audioView(p) {
       if (!asset) return "";
       return `<article class="track-row"><div><strong>${escape(asset.name)}</strong>
         <p>${escape(trackRoles[track.role])} · ${fmtTime(track.at,true)} · ${track.volume}%${track.loop ? " · Lặp" : ""}</p></div>
-        ${button("Sửa lớp", "edit-track", {glyph:"edit", small:true,value:track.id,disabled:working()})}</article>`;
+        <div class="actions">${(p.audioPlan?.narration?.cues || []).some(cue=>cue.track===track.id)
+          ? button("Tạo lại đoạn lời", "regenerate-voice-segment", {small:true,value:track.id,disabled:working()}) : ""}
+        ${button("Sửa lớp", "edit-track", {glyph:"edit", small:true,value:track.id,disabled:working()})}</div></article>`;
     }).join("")}</div>` : '<p class="timeline-empty">Bản dựng đang dùng tiếng từ các clip. Thêm lớp để đặt nhạc, thoại hoặc hiệu ứng theo mốc phim.</p>'}
   </section>
   <section class="panel catalog audio-library">
@@ -495,8 +577,11 @@ function audioView(p) {
     ${files.length ? `<div class="grid">${files.map(asset => `<article class="media-card audio-card">
       <div class="card-body"><strong title="${escape(asset.name)}">${escape(asset.name)}</strong>
       <small>${escape(roles[asset.role]?.[0])} · ${fmtShort(asset.seconds)}</small>
-      <audio src="${urlMedia(p.id,asset.path)}" controls preload="none" aria-label="${escape(asset.name)}"></audio>
-      <div class="actions">${button("Đặt vào phim", "new-track", {glyph:"plus",small:true,value:asset.id,disabled:working()})}
+      ${asset.musicGeneration ? `<small>Google Cloud Vertex AI · ${escape(asset.musicGeneration.model)}</small><label>Nghe thử</label>` : ""}
+      <audio src="${urlMedia(p.id,asset.path)}" controls preload="none" aria-label="Nghe thử ${escape(asset.name)}"></audio>
+      <div class="actions">${asset.musicGeneration && mix.tracks.some(t => t.asset === asset.id && t.role === "music")
+        ? button("Sửa lớp nhạc", "edit-track", {glyph:"edit",small:true,value:mix.tracks.find(t => t.asset === asset.id && t.role === "music").id,disabled:working()})
+        : button("Đặt vào phim", "new-track", {glyph:"plus",small:true,value:asset.id,disabled:working()})}
       <a class="btn ghost small" href="${urlMedia(p.id,asset.path)}" download>${icon("download")}Tải tệp</a></div></div>
     </article>`).join("")}</div>` : '<p class="timeline-empty">Nhập tệp tiếng hoặc dùng Tách tiếng take từ một góc quay.</p>'}
   </section>`;
@@ -514,10 +599,58 @@ function exportCatalog(p) {
       </div></div></article>`).join("")}</div>` : '<p class="timeline-empty">Bản MP4 đã xuất sẽ xuất hiện tại đây.</p>'}</section>`;
 }
 
+function contentView(p) {
+  const plan = p.contentPlan;
+  const issues = p.contentPlanIssues || [];
+  return `<section class="panel full-body">
+    <header class="section-head"><h2>Nội dung phim</h2>
+      <div class="actions">${button(plan ? "Chỉnh phương án" : "Soạn phương án", "content-edit")}
+      ${button("Soạn cùng Agent","panel",{value:"production",kind:"ghost"})}
+      ${plan?.status === "draft" ? button("Duyệt phương án","content-approve",{kind:"primary",disabled:issues.some(issue=>issue.level === "error")}) : ""}
+      ${plan?.status === "approved" ? button("Lập storyboard","plan",{kind:"primary",disabled:working()}) : ""}</div></header>
+    ${issues.length ? `<ul aria-label="Kiểm tra phương án">${issues.map(issue=>`<li>${issue.level === "error" ? "Cần sửa trước khi duyệt" : "Góp ý biên tập"} · ${escape(issue.message)}</li>`).join("")}</ul>` : ""}
+    ${(p.narrationCues || []).length ? `<details><summary>Lời dẫn đã duyệt · ${p.narrationCues.length} đoạn</summary><ol>${p.narrationCues.map(c=>`<li>${escape(c.shot)} · ${escape(c.text)}</li>`).join("")}</ol><p class="hint">${plan?.voiceMode === "voiceover" ? "Đặt track Lời thoại riêng trong mục Âm thanh." : "Lời dẫn có thể nằm trong âm thanh footage. Track Lời thoại riêng là tùy chọn."}</p></details>` : ""}
+    ${plan ? `<p role="status" class="hint">Phiên bản ${plan.version} · ${plan.status === "approved" ? "Đã duyệt" : "Bản nháp"} · ${escape(plan.pipeline)}</p>
+    <dl class="brand-grid">${Object.entries({concept:"Concept",message:"Thông điệp",creativeDirection:"Hướng sáng tạo",
+      artDirection:"Hướng mỹ thuật",storyline:"Diễn biến",postDirection:"Định hướng hậu kỳ",voiceoverText:"Lời dẫn",creativeReview:"Đánh giá sáng tạo"}).map(([key,label])=>`<div><dt>${label}</dt><dd>${escape(plan[key])}</dd></div>`).join("")}</dl>
+    <ol>${plan.beats.map(beat=>`<li><strong>${escape(beat.role)}</strong><p>${escape(beat.message)}</p>
+      <p class="hint">${escape([beat.picture,beat.sound,beat.connection].join(" · "))}</p></li>`).join("")}</ol>`
+      : '<p class="hint">Soạn hoặc nhờ Agent lập phương án trước khi triển khai storyboard.</p>'}
+  </section>`;
+}
+
+async function contentDialog() {
+  const p = state.project;
+  const book = await api(endpoint("/full/agent"));
+  if (state.project?.id !== p.id) return;
+  const plan = p.contentPlan || {};
+  const options = new Map([[p.pipeline_type,p.pipeline_type]]);
+  for (const item of book.productionContext?.candidates || []) options.set(item.pipeline,item.pipeline);
+  if (plan.pipeline) options.set(plan.pipeline,plan.pipeline);
+  const pipelineOptions = p.mode === "native" ? [[p.pipeline_type,p.pipeline_type]] : [...options];
+  const fields = {concept:"Concept",message:"Thông điệp",creativeDirection:"Hướng sáng tạo",artDirection:"Hướng mỹ thuật",storyline:"Diễn biến"};
+  const beats = (plan.beats || []).map(beat=>[beat.role,beat.message,beat.picture,beat.sound,beat.connection].join(" | ")).join("\n");
+  showDialog("Phương án nội dung", `<label class="field">Pipeline<select name="pipeline">
+    ${optionList(pipelineOptions,plan.pipeline || p.pipeline_type)}</select></label>
+    ${Object.entries(fields).map(([key,label])=>textarea(label,key,plan[key] || "", "required maxlength=4000")).join("")}
+    ${textarea("Định hướng hậu kỳ","postDirection",plan.postDirection || "","maxlength=4000")}
+    ${textarea("Đánh giá sáng tạo","creativeReview",plan.creativeReview || "","maxlength=2000")}
+    ${textarea("Lời dẫn đầy đủ","voiceoverText",plan.voiceoverText || "","maxlength=4000")}
+    ${input("Phương thức diễn biến (cách nhau bằng dấu phẩy)","progression",(plan.progression || []).join(", "),"required")}
+    <p class="hint">Chọn Narrative, Visual, Emotional, Information, Persuasive hoặc Rhythmic.</p>
+    ${textarea("Phân đoạn, mỗi dòng: Vai trò | Thông điệp | Hình | Âm | Cách nối","beats",beats,"required")}
+    <input type="hidden" name="revision" value="${p.revision}">
+    <label class="field">Nhánh Phase 2<select name="branch" ${p.intake ? "required" : ""}>
+      ${optionList([["","Chọn nhánh"],...(book.productionContext?.candidates || []).map(c=>[c.id,c.label])],plan.branch || "")}</select></label>
+    <label class="field">Lời thoại<select name="voiceMode">
+      ${optionList([["auto","Theo hồ sơ, thoại trong footage"],["voiceover","Lời dẫn riêng"],["direct","Nhân vật nói trực tiếp"],["none","Không lời"]],plan.voiceMode || "auto")}</select></label>`,
+    cancelButton()+submitButton("Lưu bản nháp"),"content-plan",true);
+}
+
 function emptyBoard(p) {
   if (!p) {
-    return `<section class="panel empty-board"><span class="ma-vach" aria-hidden="true"></span><h2>Phim của bạn bắt đầu ở đây</h2>
-      <p>Bắt đầu từ kịch bản, ảnh tham chiếu hoặc vài đoạn phim có sẵn.</p>
+    return `<section class="panel empty-board"><span class="ma-vach" aria-hidden="true"></span><h1>Xưởng dựng phim</h1>
+      <p>Tạo dự án từ brief, ảnh tham chiếu hoặc clip có sẵn để bắt đầu dựng phim.</p>
       <div class="actions">${button("Tạo dự án", "new-project", {glyph:"plus",kind:"primary"})}</div></section>`;
   }
   const dis = working();
@@ -533,6 +666,7 @@ function emptyBoard(p) {
 
 function stageActions(p) {
   if (!p.shots.length || p.mode !== "ai") return "";
+  if (p.contentPlan && p.storyboardContentVersion !== p.contentPlan.version) return "";
   if (!p.approved) {
     const open = coverageStatus(p).missing;
     return `<div class="notice${open.length ? " warning" : ""}"><div class="notice-line">
@@ -543,10 +677,16 @@ function stageActions(p) {
       ${button("Duyệt storyboard", "approve", {glyph:"check",kind:"secondary",small:true,disabled:working()})}</div>
     </div></div>`;
   }
-  if (p.shots.some(s => !s.omitted && !s.selected)) {
+  const active = p.shots.filter(s => !s.omitted);
+  if (active.length) {
+    const complete = active.every(s => s.selected);
     return `<div class="notice"><div class="notice-line">
-    <div><strong>Storyboard đã duyệt</strong><p>Có thể tạo các góc chưa có clip bằng ${escape(models[p.model])}.</p></div>
-    <div class="actions">${p.shots.some(s => !s.omitted && !s.takes.length) ? button("Tạo clip còn thiếu", "quote-batch", {small:true,kind:"ghost",disabled:working()}) : ""}
+    <div><strong>Storyboard đã duyệt</strong><p>${complete
+      ? "Đã chọn take cho tất cả góc. Có thể dựng bản nháp từ các clip hiện có."
+      : `Có thể tạo các góc chưa có clip bằng ${escape(models[p.model])}.`}</p></div>
+    <div class="actions">${complete && Object.values(p.automatedFinish || {}).some(step=>step.status==="attention")
+      ? button("Tiếp tục âm thanh / hậu kỳ", "quote-resume", {small:true,disabled:working()}) : ""}
+    ${p.shots.some(s => !s.omitted && !s.takes.length) ? button("Tạo clip còn thiếu", "quote-batch", {small:true,kind:"ghost",disabled:working()}) : ""}
     ${button("Tạo bản nháp tự động", "quote-draft", {glyph:"sparkle",kind:"secondary",small:true,disabled:working()})}</div>
     </div></div>`;
   }
@@ -617,6 +757,16 @@ function render(preserve = false) {
   const p = state.project;
   topbar();
   sidebarView();
+  if (state.panel === "project-manager") {
+    main.innerHTML = projectManagerView();
+    selector("#managed-controls").addEventListener("input", ({target}) => {
+      if (!target.dataset.filter) return;
+      manager[target.dataset.filter] = target.value;
+      managerRows();
+    });
+    managerRows();
+    return;
+  }
   if (["full","full-runs","production"].includes(state.panel)) {
     main.innerHTML = fullViews(state.panel, p);
     bindFullView();
@@ -628,14 +778,21 @@ function render(preserve = false) {
   }
   const s = selectShot();
   let body;
-  if (state.panel === "library") body = catalog(p);
+  if (state.panel === "content") body = contentView(p);
+  else if (state.panel === "library") body = catalog(p);
   else if (state.panel === "audio") body = audioView(p);
+  else if (state.panel === "post") body = postView(p);
   else if (state.panel === "exports") body = brandNotice(p) + exportCatalog(p) + postingBox(p);
   else if (s) body = stageActions(p) + brandNotice(p) + `<div class="stage">${playerView(p,s)}${inspectorView(p,s)}</div>${timeline(p,s)}${coverageBox(p)}${brandBox(p)}${postingBox(p)}${briefBox(p)}`;
   else if (state.viewer === "film" && p.exports.length) body = playerView(p, null);
   else body = brandNotice(p) + emptyBoard(p) + coverageBox(p) + brandBox(p) + postingBox(p) + briefBox(p);
+  const stale = p.shots.length && p.contentPlan && p.storyboardContentVersion !== p.contentPlan.version
+    ? `<div class="notice warning"><strong>Đang xem storyboard cũ</strong><p>Chưa có storyboard lưu theo Nội dung phim v${escape(String(p.contentPlan.version))}.</p>
+      ${p.contentPlan.status === "approved" ? button("Lập storyboard theo bản đã duyệt", "plan", {small:true,disabled:working()}) : ""}</div>` : "";
   const invalid = p.timeline?.issues.length > 0 ? `<div class="notice warning"><strong>Cần chỉnh lại chuyển cảnh</strong><p>${escape(p.timeline.issues[0])}</p></div>` : "";
-  main.innerHTML = projectHead(p) + jobView(p) + invalid + body;
+  const issues = (p.storyboardIssues || []).map(issue=>`<li>${escape(issue)}</li>`).join("");
+  const review = issues ? `<div class="notice error"><strong>Storyboard vi phạm yêu cầu</strong><ul>${issues}</ul></div>` : "";
+  main.innerHTML = projectHead(p) + jobView(p) + stale + review + invalid + body;
   const strip = selector("#filmstrip");
   if (strip) strip.scrollLeft = scroll;
   bindPlayer(previous);
@@ -678,7 +835,7 @@ async function pollJob() {
     if (!p.shots.length && current.shots.length) state.shot = current.shots[0].id;
     if (p.job?.state === "running" && current.job?.state === "done") {
       toast(current.job.detail);
-      if (["export","draft","captions"].includes(current.job.kind)) state.panel = "exports";
+      if (["export","draft","captions"].includes(current.job.kind) && state.panel !== "post") state.panel = "exports";
       await refreshProjects();
     }
     if (current.job?.state !== "running" && p.job?.state === "running" && current.job?.kind?.startsWith("openmontage-")) {
@@ -717,7 +874,7 @@ async function startJob(suffix, payload) {
 function showDialog(title, content, footer = "", formName = "", wide = false) {
   modal.classList.toggle("wide", wide);
   const head = `<header class="modal-head"><h2 id="dialog-title">${escape(title)}</h2>${mini("close","Đóng","close",true)}</header>`;
-  const inner = `${head}<div class="form-body">${content}<p class="error-text" id="form-error" role="alert"></p></div>${footer ? `<footer class="form-foot">${footer}</footer>` : ""}`;
+  const inner = `${head}<div class="form-body">${content}<p class="error-text" id="form-error" role="alert" tabindex="-1"></p></div>${footer ? `<footer class="form-foot">${footer}</footer>` : ""}`;
   modal.innerHTML = formName ? `<form data-form="${formName}">${inner}</form>` : inner;
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
@@ -842,7 +999,10 @@ function takesDialog() {
   const rows = shot.takes.map((take, index) => `
     <div class="take-line">
       ${imageArt(take.poster)}
-      <div class="take-name"><strong>Take ${index+1}</strong><br><span class="hint">${fmtShort(take.seconds)} · ${escape(models[take.model] || "Clip nhập")}</span></div>
+      <div class="take-name"><strong>Take ${index+1}</strong><br><span class="hint">${fmtShort(take.seconds)} · ${escape(models[take.model] || "Clip nhập")}</span>
+      ${take.quality ? `<p class="hint">QC · ${escape(take.quality.status)} · ${escape(take.quality.summary || "")}</p>` : ""}
+      ${take.continuityReview ? `<p class="hint">QC liên tục · ${escape(take.continuityReview.status)} · ${escape(take.continuityReview.summary || "")}</p>
+        ${(take.continuityReview.findings || []).slice(0,3).map(item=>`<p class="hint">${escape(item.evidence)} ${escape(item.fix)}</p>`).join("")}` : ""}</div>
       ${button("Xem", "preview-take", {glyph:"play",small:true,value:take.id})}
       ${take.id === shot.selected ? '<span class="chip">Đang dùng</span>' :
         button("Dùng take", "select-take", {glyph:"check",small:true,kind:"secondary",value:take.id,disabled:working()})}
@@ -907,9 +1067,16 @@ function checkbox(label, name, checked) {
 }
 function mixDialog() {
   const mix = audioMix();
+  const confirmed = new Set(mix.nativeSpeech || []);
+  const takes = state.project.shots.filter(shot=>!shot.omitted && chosen(shot)?.audio);
   showDialog("Thiết lập phối âm", `
     ${input("Tiếng gốc toàn phim (%)","sourceVolume",mix.sourceVolume,"min=0 max=100 step=1 required","number")}
-    ${checkbox("Hạ nhạc khi lớp thoại phát", "duckMusic", mix.duckMusic)}
+    ${checkbox("Hạ nhạc khi có lời thoại", "duckMusic", mix.duckMusic)}
+    ${takes.length ? `<fieldset><legend>Take có lời đã duyệt</legend>
+      <p class="hint">Nghe take trước khi xác nhận. Chỉ chọn khi lời gốc khớp nội dung đã duyệt.</p>
+      ${takes.map(shot=>{const take=chosen(shot);return `<label class="checkbox"><input type="checkbox" name="nativeSpeech"
+        value="${escape(take.id)}" ${confirmed.has(take.id)?"checked":""}> ${escape(shot.id+" · "+shot.title)}</label>`;}).join("")}
+    </fieldset>` : ""}
     ${checkbox("Chuẩn hóa bản phối về −16 LUFS", "normalize", mix.normalize)}
     <p class="hint">Các thiết lập áp dụng khi xuất MP4. Mức tiếng của từng góc cũng có thể chỉnh riêng.</p>`,
     `${cancelButton()}${submitButton("Lưu bản phối")}`, "audio-mix");
@@ -932,9 +1099,20 @@ function trackDialog(id, track = null) {
       ${input("Fade vào (giây)","fadeIn",track?.fadeIn ?? 0,"min=0 max=15 step=.001 required","number")}
       ${input("Fade ra (giây)","fadeOut",track?.fadeOut ?? (role === "music" ? 1.5 : 0),"min=0 max=15 step=.001 required","number")}
     </div>
-    ${checkbox("Lặp đến cuối bản xuất","loop",track?.loop ?? role === "music")}`,
+    <div class="field-row">
+      ${input("Cắt nguồn từ (giây)","inPoint",track?.inPoint ?? 0,"min=0 step=.001 required","number")}
+      ${input("Cắt nguồn đến (giây)","outPoint",track?.outPoint ?? "","min=.001 step=.001","number")}
+    </div>
+    ${checkbox("Lặp đến cuối bản xuất","loop",track?.loop ?? role === "music")}
+    <label class="field" data-music-rights ${role==="music" ? "" : "hidden"}>Căn cứ quyền khai thác thương mại
+      <input type="text" name="license" value="${escape(track?.license || "")}" maxlength="300" placeholder="Ví dụ mã giấy phép hoặc nhạc do khách cấp">
+    </label>`,
     `${track ? button("Bỏ lớp","remove-track",{kind:"ghost danger",value:track.id}) : cancelButton()}
     ${submitButton(track ? "Lưu lớp" : "Thêm vào phim")}`,"audio-track");
+  const roleField = selector("[name=role]",modal);
+  const musicRights = selector("[data-music-rights]",modal);
+  const showMusicRights = () => { musicRights.hidden = roleField.value !== "music"; };
+  roleField.addEventListener("change",showMusicRights);
   if (!track) {
     selector("[name=asset]",modal).addEventListener("change",({target}) => {
       const suggested = roleFor(files.find(a => a.id === target.value));
@@ -942,25 +1120,59 @@ function trackDialog(id, track = null) {
       selector("[name=volume]",modal).value = gainDefaults[suggested];
       selector("[name=fadeOut]",modal).value = suggested === "music" ? 1.5 : 0;
       selector("[name=loop]",modal).checked = suggested === "music";
+      showMusicRights();
     });
   }
 }
-async function quoteDialog(kind, shot) {
+async function quoteDialog(kind, shot, resume = false) {
   const quote = await api(endpoint("/quote"), {method:"POST",payload:{kind,shot}});
   const summary = quote.project ? `Dự toán đầu ra · ${escape(models[quote.model] || quote.model)} · ${escape(quote.project)}${kind !== "frame" ? " · 720p" : ""}` : "Dựng từ các clip đã có trên máy.";
-  const footerText = quote.project ? "Gửi tới Vertex AI" : "Dựng bản nháp";
-  showDialog(kind === "frame" ? "Tạo ảnh khung đầu" : kind === "draft" ? "Tạo bản nháp tự động" : "Gửi lượt tạo video", `
-    <div class="quote-total">≈ ${new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:4}).format(quote.baseUsd)}</div>
+  const footerText = resume ? "Tiếp tục công đoạn đã chọn" : quote.project ? "Gửi tới Vertex AI" : "Dựng bản nháp";
+  const automation = kind === "draft" && quote.automationProject && quote.automation?.version === 1 ? quote.automation : null;
+  const money = new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:4});
+  const total = cost => `≈ ${money.format(cost)}`;
+  showDialog(kind === "frame" ? "Tạo ảnh khung hình" : kind === "draft" ? "Tạo bản nháp tự động" : "Gửi lượt tạo video", `
+    <div class="quote-total">${total(quote.baseUsd)}</div>
     <p class="hint">${summary}</p>
-    ${kind === "draft" ? `<p class="hint">Giữ take đã chọn, tạo phần còn thiếu và xuất MP4 để duyệt.${quote.imageCount ? ` Sẽ tạo thêm ${quote.imageCount} khung đầu bằng Nano Banana 2.1.` : ""}</p>` : ""}
+    ${quote.imageModels?.length && (kind === "frame" || quote.imageCount) ? `<label>Model tạo ảnh · ${escape(quote.imageSize)}<select name="image_model">${quote.imageModels.map(id => `<option value="${escape(id)}">${escape(models[id] || id)}</option>`).join("")}</select></label>` : ""}
+    ${kind === "frame" && quote.items.every(item => item.first) ? `<label>Khung hình<select name="image_target"><option value="first">Khung đầu</option><option value="last">Khung cuối</option></select></label>
+    <p class="hint">Khung cuối có thể tính thêm một ảnh tham chiếu khung đầu ($0.00168).</p>` : ""}
+    ${kind === "draft" ? `<p class="hint">Giữ take đã chọn, tạo phần còn thiếu và xuất MP4 để duyệt. Có thể nghe Native Audio và bổ sung phần lời còn thiếu sau.${quote.imageCount ? ` Sẽ tạo thêm ${quote.imageCount} khung đầu ở độ phân giải 1K.` : ""}</p>` : ""}
+    ${automation ? `<fieldset class="option-group"><legend>Tự động hóa sau khi có footage</legend>
+      <input type="hidden" name="automation_version" value="1">
+      ${checkbox("Tự thêm âm thanh theo Order","automate_audio",false)}
+      ${input("Ngân sách nhạc tối đa (USD)","audio_music_budget",automation.musicUsd,"min=0 max=10 step=.01","number")}
+      <p class="hint">Một lượt Lyria khi thiếu nhạc dự toán ${money.format(automation.musicUsd)}. Đặt 0 để không cấp ngân sách nhạc.</p>
+      ${checkbox(`Cho phép tối đa ${automation.ttsMaxCalls} lượt Gemini 3.8 Flash TTS khi thiếu lời · tính phí theo token`,"allow_token_tts",false)}
+      ${checkbox(`Chạy Agent hậu kỳ và render preview · tối đa ${automation.postMaxCalls} lượt Gemini tính theo token`,"automate_post",false)}
+      ${checkbox("Cho phép Agent hậu kỳ gửi khung hình footage và preview tới Vertex AI","allow_post_media",false)}
+      <p class="hint" id="automation-estimate"></p>
+    </fieldset>` : ""}
+    ${!resume && (quote.project || (kind === "draft" && automation)) ? checkbox("AI kiểm tra ảnh neo, take và tính liên tục giữa các góc · có thể phát sinh phí model","quality_review",false) : ""}
+    ${resume ? '<input type="hidden" name="resume_finish" value="1"><p class="hint">Chỉ chạy công đoạn đã chọn với các take hiện có.</p>' : ""}
     <div class="quote-list">${quote.items.map(item => `<div>${escape(item.id)} · ${escape(item.title)}
       ${kind !== "frame" ? ` · ${fmtShort(item.seconds)} · ${kind === "draft" && item.existing ? "Clip có sẵn" : item.first ? (item.last ? "Ảnh đầu và cuối" : "Ảnh đầu") : item.newFrame ? "Tạo khung đầu" : "Từ prompt"}` : ""}</div>`).join("")}</div>
-    ${quote.project ? `<p class="hint">Google Cloud tính phí theo mức sử dụng thực tế. Model có thể tính thêm token đầu vào và suy luận. Kiểm tra tín dụng trong Cloud Billing.</p>
+    ${quote.project || automation ? `<p class="hint">Google Cloud tính phí theo mức sử dụng thực tế. Model có thể tính thêm token đầu vào và suy luận. Kiểm tra tín dụng trong Cloud Billing.</p>
     <a class="quote-source" href="${escape(quote.pricing)}" target="_blank" rel="noopener">Bảng giá Google Cloud</a>` : ""}
     <input type="hidden" name="revision" value="${quote.revision}"><input type="hidden" name="kind" value="${quote.kind}">
-    <input type="hidden" name="cloud_project" value="${escape(quote.project)}">
+    <input type="hidden" name="cloud_project" value="${escape(quote.project || quote.automationProject || "")}">
     <input type="hidden" name="shot" value="${escape(quote.shot || "")}">`,
     `${cancelButton()}${submitButton(footerText)}`,"generate");
+  if (automation) {
+    const field = name => modal.querySelector(`[name="${name}"]`);
+    const sync = () => {
+      const audio = field("automate_audio").checked, post = field("automate_post").checked;
+      field("audio_music_budget").disabled = field("allow_token_tts").disabled = !audio;
+      field("allow_post_media").disabled = !post;
+      const music = audio && Number(field("audio_music_budget").value) >= automation.musicUsd ? automation.musicUsd : 0;
+      modal.querySelector(".quote-total").textContent = total(quote.baseUsd + music);
+      modal.querySelector("#automation-estimate").textContent =
+        (music ? "Dự toán gồm một lượt Lyria nếu cần. " : "") +
+        ((audio && field("allow_token_tts").checked) || post ? "Phí Gemini theo token tính riêng, chưa nằm trong số tiền bên trên." : "");
+    };
+    modal.querySelector("fieldset").addEventListener("input", sync);
+    sync();
+  }
 }
 function exportDialog() {
   const active = state.project.shots.filter(s => !s.omitted);
@@ -983,6 +1195,8 @@ function exportDialog() {
   showDialog("Xuất phim", `${input("Tên bản xuất","label","Bản phim","maxlength=140 required")}
     ${select("Điểm kết thúc","last",stops,"")}
     ${logoOptions}
+    ${active.some(shot=>[chosen(shot)?.quality?.status,chosen(shot)?.continuityReview?.status].includes("block"))
+      ? checkbox("Chấp nhận ngoại lệ với các take đang bị QC chặn trong phạm vi bản xuất này","acceptFootageQcException",false) : ""}
     <p class="hint">MP4 H.264 · 720p · 24 fps · âm thanh stereo. Bản xuất áp dụng chuyển cảnh và các lớp tiếng đã đặt. Kiểm tra lại mốc âm thanh rời và SRT nếu vừa đổi thứ tự hoặc chuyển cảnh.</p>`,
     `${cancelButton()}${submitButton("Xuất MP4")}`,"export");
 }
@@ -1032,7 +1246,14 @@ async function runForm(form, command) {
   const picked = Object.fromEntries(data);
   const name = form.dataset.form;
   if (name.startsWith("full:")) return runFullForm(name.slice(5), picked, data);
-  if (name === "new") {
+  if (name === "content-plan") {
+    const entries = picked.beats.trim().split(/\r?\n/).map(line=>line.split("|").map(part=>part.trim()));
+    if (entries.some(row=>row.length !== 5 || row.some(value=>!value))) throw new Error("Mỗi phân đoạn cần đủ năm mục, cách nhau bằng dấu |.");
+    const beats = entries.map(([role,message,picture,sound,connection])=>({role,message,picture,sound,connection}));
+    const progression = [...new Set(picked.progression.split(",").map(value=>value.trim()).filter(Boolean))];
+    await mutate("/content-plan",{...picked,branch:picked.branch || null,revision:Number(picked.revision),beats,progression},"PUT");
+    closeDialog();
+  } else if (name === "new") {
     if (command === "plan" && picked.brief.trim().length < 3) {
       throw new Error("Hãy nhập brief trước khi lập storyboard.");
     }
@@ -1098,25 +1319,58 @@ async function runForm(form, command) {
   } else if (name === "shot-audio") {
     await shotAction("audio",{volume:Number(picked.volume)});
     closeDialog();
+  } else if (name === "post-composition") {
+    const layer = {id:postLayer?.id || crypto.randomUUID().replaceAll("-",""),kind:"composition",text:picked.text,
+      at:Number(picked.at),end:Number(picked.end),color:picked.color,
+      composition:{module:picked.module,subtitle:picked.subtitle,transparent:data.has("transparent"),
+        style:picked.compositionStyle.trim() ? JSON.parse(picked.compositionStyle) : null}};
+    await postEdit([{action:"overlay",overlay:layer}]);
+    closeDialog();
+  } else if (name === "post-layer") {
+    const layer = {id:postLayer?.id || crypto.randomUUID().replaceAll("-",""),kind:picked.kind,
+      text:picked.kind === "logo" ? "" : picked.text,asset:picked.kind === "logo" ? picked.asset || null : null,
+      at:Number(picked.at),end:Number(picked.end),x:Number(picked.x),y:Number(picked.y),size:Number(picked.size),
+      font:picked.font,treatment:picked.treatment,color:picked.color,mask:picked.mask,
+      fadeIn:Number(picked.fadeIn),fadeOut:Number(picked.fadeOut),
+      keyframes:picked.keyframes.split("\n").filter(row=>row.trim()).map(row=>{
+        const [at,x,y,easing="ease-in-out",...rest]=row.split(",").map(item=>item.trim());
+        if (rest.length || [at,x,y].some(value=>!value || !Number.isFinite(Number(value)))) throw new Error("Nhập mỗi keyframe theo dạng: giây, X, Y, easing.");
+        return {at:Number(at),x:Number(x),y:Number(y),easing};
+      })};
+    await postEdit([{action:"overlay",overlay:layer}]);
+    closeDialog();
   } else if (name === "audio-mix") {
-    await mutate("/audio-mix",{...audioMix(),sourceVolume:Number(picked.sourceVolume),
-      duckMusic:data.has("duckMusic"),normalize:data.has("normalize")},"PUT");
+    const mix = {...audioMix(),sourceVolume:Number(picked.sourceVolume),
+      duckMusic:data.has("duckMusic"),normalize:data.has("normalize"),nativeSpeech:data.getAll("nativeSpeech")};
+    await saveSharedMix(mix);
     closeDialog();
   } else if (name === "audio-track") {
     const mix = audioMix();
     const id = picked["track-id"];
     const track = {id:id || crypto.randomUUID().replaceAll("-",""),asset:picked.asset,role:picked.role,
       at:Number(picked.at),volume:Number(picked.volume),fadeIn:Number(picked.fadeIn),fadeOut:Number(picked.fadeOut),
-      loop:data.has("loop")};
+      loop:data.has("loop"),inPoint:Number(picked.inPoint),outPoint:picked.outPoint ? Number(picked.outPoint) : null,
+      license:picked.role==="music" ? (picked.license || musicTerms(picked.asset)) : ""};
     const tracks = id ? mix.tracks.map(t => t.id === id ? track : t) : [...mix.tracks,track];
-    await mutate("/audio-mix",{...mix,tracks},"PUT");
+    await saveSharedMix({...mix,tracks});
     closeDialog();
   } else if (name === "generate") {
-    await startJob("/generate", {kind:picked.kind,shot:picked.shot || null,revision:Number(picked.revision),
-      cloud_project:picked.cloud_project,confirm:true});
+    const payload = {kind:picked.kind,shot:picked.shot || null,revision:Number(picked.revision),
+      cloud_project:picked.cloud_project,quality_review:data.has("quality_review"),confirm:true};
+    if (picked.automation_version === "1") {
+      const audio = data.has("automate_audio"), post = data.has("automate_post");
+      Object.assign(payload,{automate_audio:audio,audio_music_budget:audio ? Number(picked.audio_music_budget || 0) : 0,
+        allow_token_tts:audio && data.has("allow_token_tts"),automate_post:post,
+        allow_post_media:post && data.has("allow_post_media")});
+    }
+    if (picked.image_model) payload.image_model = picked.image_model;
+    if (picked.image_target) payload.image_target = picked.image_target;
+    if (picked.resume_finish === "1") payload.resume_finish = true;
+    await startJob("/generate",payload);
   } else if (name === "export") {
     const logo = picked.has_logo ? {watermark:data.has("watermark"),endCard:data.has("endCard"),corner:picked.corner} : {};
-    await startJob("/export", {label:picked.label,last:picked.last || null,...logo});
+    const exception = data.has("acceptFootageQcException") ? {acceptFootageQcException:true} : {};
+    await startJob("/export", {label:picked.label,last:picked.last || null,...exception,...logo});
   } else if (name === "auto-captions") {
     await startJob("/captions", {language:picked.language,source:picked.source});
   } else if (name === "settings" || name === "vertex-settings") {
@@ -1146,10 +1400,23 @@ const actions = {
   "close": closeDialog, "about": aboutDialog, "new-project": newDialog, "settings": () => settingsDialog(),
   "vertex-settings": () => settingsDialog(true),
   "open-project": id => openProject(id),
+  "project-manager": value => openManager(value === "trash"),
+  "project-trash": id => changeProjectLifecycle(id,"trash"),
+  "project-restore": id => changeProjectLifecycle(id,"restore"),
+  "project-purge": id => changeProjectLifecycle(id,"purge"),
   "panel": async value => {
     state.panel = value;
     render();
     if (value === "production") await loadNativeProject();
+    if (value === "post") {
+      await refreshFullProject();
+      if (state.panel === "post") render();
+    }
+  },
+  "content-edit": contentDialog,
+  "content-approve": async () => {
+    await mutate("/content-plan/approve",{version:state.project.contentPlan.version});
+    toast("Đã duyệt phương án nội dung");
   },
   "plan": planDialog,
   "approve": async () => { await mutate("/approve"); toast("Đã duyệt storyboard"); },
@@ -1167,6 +1434,27 @@ const actions = {
   "upload-audio": () => uploadDialog("audio"),
   "upload-logo": () => uploadDialog("logo"),
   "upload-music": () => uploadDialog("music"),
+  "generate-bgm": async () => {
+    const retry = state.project.library.some(asset => asset.musicGeneration)
+      || state.project.job?.kind === "openmontage-tool" && state.project.job?.state === "error";
+    const receipt = await api(endpoint(`/audio/prepare/music?regenerate=${retry}`), {method:"POST"});
+    if (!Number.isFinite(receipt.estimatedUsd)) {
+      return toast("Chưa có báo giá. Xem chi tiết trong Lượt công cụ.", true);
+    }
+    if (!window.confirm(`Tạo một bản nhạc không lời bằng Google Lyria 3 Pro? Dự toán ${receipt.estimatedUsd.toFixed(2)} USD.`)) return;
+    await startJob(`/full/runs/${receipt.id}/start`);
+  },
+  "regenerate-voice-segment": async id => {
+    const receipt = await api(endpoint(`/audio/voice-segment/${id}`), {method:"POST"});
+    if (!window.confirm("Tạo lại một đoạn lời bằng Gemini 3.8 Flash TTS? Google tính phí theo token.")) {
+      return toast(`Đã chuẩn bị ${receipt.id} trong Lượt công cụ.`);
+    }
+    await startJob(`/full/runs/${receipt.id}/start`);
+  },
+  "prepare-order-audio": async kind => {
+    const receipt = await api(endpoint(`/audio/prepare/${kind}`), {method:"POST"});
+    toast(`Đã chuẩn bị lượt ${receipt.id}. Mở Lượt công cụ để xem báo giá và xác nhận.`);
+  },
   "upload-take": () => uploadDialog("take"),
   "asset-view": previewAsset,
   "add-shot": () => shotDialog(),
@@ -1188,8 +1476,41 @@ const actions = {
   "edit-track": id => { const track = audioMix().tracks.find(t => t.id === id); if (track) trackDialog(null,track); },
   "remove-track": async id => {
     const mix = audioMix();
-    await mutate("/audio-mix",{...mix,tracks:mix.tracks.filter(t => t.id !== id)},"PUT");
+    await saveSharedMix({...mix,tracks:mix.tracks.filter(t => t.id !== id)});
     closeDialog();
+  },
+  "post-shot": id => { state.shot = id; render(); },
+  "post-preview": () => startJob("/export",{internalPreview:true}),
+  "post-layer": postLayerDialog,
+  "post-composition": postCompositionDialog,
+  "post-library-pane": name=>{ postLibraryPane=name; render(); },
+  "post-inspector-pane": name=>{
+    postInspectorPane=name;
+    render();
+    if (name==="ai") selector("#post-ai textarea")?.focus();
+  },
+  "post-inspect-field": field=>{
+    postInspectorPane="inspector";
+    render();
+    selector('#post-clip select[name="'+field+'"]')?.focus();
+  },
+  "post-waveforms": drawPostWaveforms,
+  "post-remove": async id => { await postEdit([{action:"remove-overlay",id}]); closeDialog(); },
+  "post-undo": () => postEdit([],true),
+  "post-redo": () => postEdit([],false,true),
+  "post-frame": delta => {
+    const player = selector("#post-exact");
+    if (!player?.readyState) return;
+    const fps = state.project.timeline.fps;
+    player.pause();
+    player.currentTime = Math.max(0,Math.min(player.duration,(Math.round(player.currentTime*fps)+Number(delta))/fps));
+  },
+  "post-split": postSplit,
+  "post-earlier": () => {
+    const id = postCurrent().id;
+    const entries = state.project.timeline.entries;
+    const before = entries[entries.findIndex(shot=>shot.id===id)-1]?.id;
+    return before ? postEdit([{action:"move",id,before}]) : undefined;
   },
   "reset-trim": async () => { await shotAction("trim"); closeDialog(); },
   "shot-action": val => shotAction(val),
@@ -1204,6 +1525,7 @@ const actions = {
   "quote": kind => quoteDialog(kind, selectShot()?.id),
   "quote-batch": () => quoteDialog("take", null),
   "quote-draft": () => quoteDialog("draft", null),
+  "quote-resume": () => quoteDialog("draft", null, true),
   "recover": val => startJob(`/recover/${encodeURIComponent(val)}`),
   "export": exportDialog,
   "auto-captions": autoCaptionsDialog,
@@ -1256,6 +1578,7 @@ document.addEventListener("click", async event => {
     const details = element.closest("details");
     if (details?.classList.contains("inspect-menu")) details.open = false;
     await action(element.dataset.value);
+    if (["open-project", "panel", "full", "full-runs"].includes(element.dataset.action)) main.focus();
   } catch (error) {
     toast(error.message, true);
   }
@@ -1276,6 +1599,7 @@ document.addEventListener("submit", async event => {
   } catch (error) {
     if (modal.open && errorNode.isConnected) {
       errorNode.textContent = error.message;
+      errorNode.focus();
       errorNode.scrollIntoView({block:"nearest"});
     } else toast(error.message,true);
   } finally {

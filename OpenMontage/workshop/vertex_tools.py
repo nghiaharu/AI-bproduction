@@ -57,13 +57,14 @@ class WorkshopVertexImage(VertexMedia):
     supports = {"model": vertex.NANO, "reference_images": True, "pricing_url": vertex.PRICING}
     input_schema = {"type": "object", "required": ["prompt", "output_path"], "additionalProperties": False,
                     "properties": {"prompt": PROMPT, "aspect": ASPECT,
-                                   "reference_paths": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
+                                   "reference_paths": {"type": "array", "items": {"type": "string"}, "maxItems": vertex.IMAGE_REF_LIMIT},
+                                   "model": {"type": "string", "enum": list(vertex.IMAGE_MODELS)},
                                    "output_path": {"type": "string", "description": "New project-relative .jpg file."}}}
 
     def estimate_cost(self, inputs: dict) -> float:
         output_path(inputs, ".jpg")
         image_paths(inputs.get("reference_paths", []))
-        return vertex.media_quote(vertex.OMNI, 0, "frame")
+        return vertex.image_quote(len(inputs.get("reference_paths", [])))
 
     def execute(self, inputs: dict) -> ToolResult:
         output = output_path(inputs, ".jpg")
@@ -71,11 +72,12 @@ class WorkshopVertexImage(VertexMedia):
         client = vertex.VertexClient(vertex.get_settings())
         with tempfile.TemporaryDirectory(prefix="vertex-frame-", dir=output.parent) as folder:
             staged = Path(folder) / "source.img"
-            staged.write_bytes(client.frame(inputs["prompt"], inputs.get("aspect", "16:9"), refs))
+            model = inputs.get("model", vertex.NANO)
+            staged.write_bytes(client.frame(inputs["prompt"], inputs.get("aspect", "16:9"), refs, model=model))
             packed = Path(folder) / "packed.jpg"
             media.save_image(staged, packed)
             os.replace(packed, output)
-        return ToolResult(success=True, data={"model": vertex.NANO}, artifacts=[str(output)])
+        return ToolResult(success=True, data={"model": model, "imageSize": vertex.IMAGE_SIZE, "location": "global"}, artifacts=[str(output)])
 
 
 class WorkshopVertexVideo(VertexMedia):

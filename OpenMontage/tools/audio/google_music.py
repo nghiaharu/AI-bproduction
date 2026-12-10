@@ -257,7 +257,11 @@ class GoogleMusic(BaseTool):
             # Create parent dirs if needed
             Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
-            interaction = client.interactions.create(model=model_name, input=input_list)
+            if model_name == "lyria-3-pro-preview":
+                interaction = client.interactions.create(model=model_name, store=False,
+                    input=[{"type": "user_input", "content": input_list}])
+            else:
+                interaction = client.interactions.create(model=model_name, input=input_list)
 
             if hasattr(interaction, "status") and interaction.status in (
                 "failed",

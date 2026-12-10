@@ -1091,8 +1091,9 @@ class VideoCompose(BaseTool):
             cmd.append(f"--scale={bespoke['scale']}")
         if bespoke.get("crf") is not None:
             cmd.append(f"--crf={bespoke['crf']}")
-        if bespoke.get("concurrency"):
-            cmd.append(f"--concurrency={bespoke['concurrency']}")
+        concurrency = bespoke.get("concurrency") or inputs.get("remotion_concurrency")
+        if concurrency:
+            cmd.append(f"--concurrency={concurrency}")
 
         try:
             # Run from inside the composer dir so npx resolves the local

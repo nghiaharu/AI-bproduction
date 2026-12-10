@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import random
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -125,11 +127,25 @@ def gemini_chat(prompt: str, tools: list[dict], invoke, progress, *, model: str 
                      "parametersJsonSchema": item["inputSchema"]} for item in tools]
     contents = [{"role": "user", "parts": [{"text": prompt}]}]
     allowed = {item["name"] for item in tools}
+    delays = iter((3, 9, 24))
     for _ in range(GEMINI_TURNS):
-        result = client.call("POST", gemini_route(client, "generateContent", model), {
-            "contents": contents, "tools": [{"functionDeclarations": declarations}],
-            "generationConfig": {"maxOutputTokens": 6144, "thinkingConfig": {"thinkingLevel": "LOW"}},
-        }, timeout=150)
+        while True:
+            try:
+                result = client.call("POST", gemini_route(client, "generateContent", model), {
+                    "contents": contents, "tools": [{"functionDeclarations": declarations}],
+                    "generationConfig": {"maxOutputTokens": 6144, "thinkingConfig": {"thinkingLevel": "LOW"}},
+                }, timeout=150)
+                break
+            except vertex.ProviderError as exc:
+                if exc.http_status != 429:
+                    raise
+                delay = next(delays, None)
+                if delay is None:
+                    raise WorkshopError(f"Vertex AI vẫn trả HTTP 429 với {GEMINI_MODELS[model]} sau khi Xưởng thử lại. "
+                                        "Thử model khác trong Agent hoặc quay lại sau.", 429) from exc
+                seconds = delay + random.uniform(0, delay / 4)
+                progress(f"Vertex AI đang giới hạn {GEMINI_MODELS[model]}. Thử lại sau khoảng {round(seconds)} giây.")
+                time.sleep(seconds)
         candidate = next(iter(result.get("candidates", [])), {})
         content = candidate.get("content", {})
         parts = content.get("parts", [])

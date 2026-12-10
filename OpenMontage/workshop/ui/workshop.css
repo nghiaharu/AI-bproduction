@@ -10,16 +10,16 @@
 :root {
   color-scheme: light;
   --paper: #ffffff;
-  --canvas: #f5f5f3;
-  --well: #fafaf8;
-  --stone: #f1f1ee;
-  --stone-2: #eaeae6;
-  --line: #dededb;
+  --canvas: #f5f3ef;
+  --well: #fbfaf8;
+  --stone: #f5f3ef;
+  --stone-2: #ebe7e1;
+  --line: #e1dcd5;
   --line-light: #d1d1cd;
-  --line-strong: #a9abaa;
+  --line-strong: #89847d;
   --ink: #202224;
   --muted: #505255;
-  --quiet: #6b6d70;
+  --quiet: #5c5e61;
   --logo: #111111;
   --ok: #1d6b3a;
   --ok-surface: #e6f1ea;
@@ -35,6 +35,8 @@
   --accent-surface: var(--stone);
   --warn: var(--danger);
   --radius: 10px;
+  --header-height: 84px;
+  scroll-padding-block-start: calc(var(--header-height) + 16px);
   --display: "Inter Display", "Inter", "Segoe UI", Roboto, Arial, sans-serif;
   --soft: cubic-bezier(.2, .8, .2, 1);
   font-family: "Inter", "Segoe UI", Roboto, system-ui, Arial, sans-serif;
@@ -47,7 +49,15 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; }
+body { margin: 0; }
+.skip-link { position: fixed; top: 8px; left: 12px; z-index: 20; padding: 12px 16px; border-radius: 5px; background: var(--ink); color: var(--paper); transform: translateY(-160%); }
+.skip-link:focus { transform: none; outline: 3px solid var(--paper); }
+.side-empty { padding: 8px 9px; color: var(--quiet); font-size: .875rem; }
+.side-section > .btn { width: 100%; margin-bottom: 8px; }
+.project-head h1::after {
+  content: ""; display: block; width: 38px; height: 16px; margin-top: 10px; background: currentColor;
+  mask: url("/workshop/static/brand/ma-vach.svg") left center / contain no-repeat;
+}
 ::selection { background: var(--ink); color: #fff; }
 button, input, select, textarea { font: inherit; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
@@ -70,7 +80,7 @@ svg { width: 18px; height: 18px; flex-shrink: 0; }
 
 /* ---------- Đầu trang: logo B PRODUCTIONS như web chính ---------- */
 .topbar {
-  height: 84px; position: sticky; top: 0; z-index: 5;
+  height: var(--header-height); position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 0 28px 0 24px; background: var(--paper); border-bottom: 1px solid #e8e8e5;
 }
@@ -91,11 +101,11 @@ a.local-indicator:hover { color: var(--logo); text-decoration-thickness: 2px; }
 .top-divider { width: 1px; height: 24px; background: var(--line); }
 
 /* ---------- Khung trang ---------- */
-.layout { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: calc(100vh - 84px); }
+.layout { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: calc(100dvh - var(--header-height)); }
 .sidebar {
   background: var(--paper); border-right: 1px solid #e8e8e5;
   display: flex; flex-direction: column; gap: 24px; min-width: 0;
-  padding: 22px 14px 14px; position: sticky; top: 84px; height: calc(100vh - 84px);
+  padding: 22px 14px 14px; position: sticky; top: var(--header-height); height: calc(100dvh - var(--header-height)); overflow: auto;
 }
 .side-section { min-width: 0; }
 .side-title, .section-label { font-size: 12px; font-weight: 600; color: var(--quiet); }
@@ -266,7 +276,7 @@ a.local-indicator:hover { color: var(--logo); text-decoration-thickness: 2px; }
 .empty-board { min-height: 320px; padding: 44px; display: grid; align-content: center; justify-items: start; gap: 12px; }
 .empty-board > svg { width: 32px; height: 32px; color: var(--ink); margin-bottom: 4px; }
 .empty-board > .ma-vach { margin-bottom: 10px; }
-.empty-board h2 { font-family: var(--display); font-size: clamp(24px, 2.6vw, 32px); font-weight: 800; letter-spacing: -.035em; line-height: 1.12; }
+.empty-board h1, .empty-board h2 { font-family: var(--display); font-size: clamp(24px, 2.6vw, 32px); font-weight: 800; letter-spacing: -.035em; line-height: 1.12; }
 .empty-board p { color: var(--muted); max-width: 58ch; font-size: 15px; }
 .empty-board .actions { margin-top: 8px; }
 .initial { display: flex; gap: 10px; color: var(--muted); padding: 24px; align-items: center; }
@@ -397,18 +407,20 @@ dialog::backdrop { background: rgb(0 0 0 / .55); }
   .crumbs { margin-left: 16px; }
 }
 @media (max-width: 780px) {
+  :root { scroll-padding-block-start: 12px; }
   .layout { display: block; }
   .topbar { position: relative; height: 68px; padding: 0 14px; }
   .brand-logo { width: 78px; }
   .crumbs { display: none; }
   .sidebar { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; top: 0; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 14px; gap: 8px; }
   .side-title { margin-bottom: 2px; padding-left: 3px; }
-  .side-list { display: flex; overflow: auto; scrollbar-width: thin; }
+  .side-list { display: flex; overflow: auto; scrollbar-width: thin; padding: 4px; }
   .project-link { width: auto; max-width: 205px; flex: 0 0 auto; padding: 5px 7px; }
   .project-link img, .project-link .project-tile { width: 28px; height: 28px; }
-  .side-nav { display: flex; overflow: auto; gap: 3px; }
-  .side-nav > .side-title, .side-bottom { display: none; }
-  .nav-btn { width: auto; min-height: 36px; white-space: nowrap; padding: 6px 10px; }
+  .side-nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  .side-nav > .side-title { display: none; }
+  .side-bottom { display: flex; flex-wrap: wrap; gap: 4px; }
+  .nav-btn { width: auto; min-height: 44px; white-space: nowrap; padding: 6px 10px; }
   .nav-btn.active { box-shadow: inset 0 -3px 0 var(--ink); }
   .nav-count { display: none; }
   .main { padding: 18px 14px 28px; }
@@ -423,7 +435,19 @@ dialog::backdrop { background: rgb(0 0 0 / .55); }
 }
 @media (max-width: 430px) {
   .local-indicator:not(a) { display: none; }
-  .brand-product { display: none; }
+  .brand { gap: 8px; flex-shrink: 1; }
+  .brand-product { white-space: normal; padding-left: 8px; line-height: 1.2; font-size: .875rem; }
+  .top-right { gap: 8px; }
+  .top-divider { display: none; }
+  .top-right a { display: inline-flex; align-items: center; min-height: 44px; }
+  .icon-btn, .icon-btn.small { min-width: 44px; min-height: 44px; }
+  .btn, .btn.small { min-height: 44px; white-space: normal; text-align: center; }
+  .panel-head, .notice-line { flex-wrap: wrap; }
+  .transport .range { flex: 1 1 40px; min-width: 40px; }
+  .field input:not([type=checkbox]), .field textarea, .field select { font-size: 1rem; }
+  .field-row.shot-title-fields { grid-template-columns: 1fr; }
+  dialog { scroll-padding-block-start: 90px; }
+  .toast-host { right: 12px; bottom: 12px; }
   .project-head h1 { font-size: 26px; }
   .transport { gap: 5px; padding-inline: 5px; }
   .format { display: none; }

@@ -227,6 +227,8 @@ def worker(request: dict) -> dict:
         mapped.setdefault("project_dir", str(directory))
     if tool.name == "video_compose" and (browser := app_browser()):
         mapped.setdefault("remotion_browser_executable", browser)
+        if os.name == "nt":
+            mapped.setdefault("remotion_concurrency", 1)
     if (saved := directory / "workshop.json").is_file():
         apply_project_frame(tool.name, tool.input_schema, mapped, project.read_json(saved)["aspect"])
     if action == "prepare":
